@@ -25,10 +25,12 @@
 
   /* A column is no taller than the window leaves under the app's header,
      the page's header and the filters, so a long column scrolls inside
-     itself and the stage names stay in view. */
+     itself, the stage names stay in view and the page itself does not
+     scroll. 22.75rem is what stands over and under the columns in the app
+     shell of @elements/ui. */
   .crm-deals-board-page .crm-deals-board {
     --kanban-column-width: 15.5rem;
-    --kanban-column-max-height: max(22rem, calc(100dvh - 21.5rem));
+    --kanban-column-max-height: max(22rem, calc(100dvh - 22.75rem));
     --kanban-card-gap: var(--space-1-5);
     --kanban-pad: var(--space-3);
   }
@@ -67,6 +69,15 @@
     font-variant-numeric: tabular-nums lining-nums;
     text-align: end;
     white-space: nowrap;
+  }
+
+  /* The row of stage buttons a narrow board shows scrolls sideways. What
+     runs past its end fades out, so a person sees there are more stages,
+     and the row ends with padding as wide as the fade, so the last stage
+     scrolls clear of it. */
+  .crm-deals-board .kanban-nav-list {
+    padding-inline-end: var(--space-8);
+    mask-image: linear-gradient(to right, var(--ink) calc(100% - var(--space-8)), transparent);
   }
 
   .crm-deals-board-nav-count {

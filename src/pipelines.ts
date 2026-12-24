@@ -246,17 +246,19 @@ export function recordLossReason(name: string): LossReason {
  * @rpc
  */
 export function savePipeline(input: { id?: string; name: string }): PipelineSettings {
+  // The id is read once, here, and a value that is not an id is refused
+  // before the hook is asked.
+  const pipelineId = input.id === undefined ? undefined : checkedId(input.id, "A pipeline");
+
   authorize(CrmDealsAction.ManagePipelines);
 
-  if (input.id === undefined) {
+  if (pipelineId === undefined) {
     recordPipeline(input.name);
 
     return pipelineSettings();
   }
 
   const name = checkedName(input.name, "A pipeline");
-
-  const pipelineId = checkedId(input.id, "A pipeline");
 
   refuseTaken(sql`crmDeals.pipelines t`, name, pipelineId, "pipeline");
 
@@ -293,11 +295,11 @@ function otherActivePipelines(id: string): number {
  * @rpc
  */
 export function archivePipeline(id: string, archived: boolean): PipelineSettings {
+  const pipelineId = checkedId(id, "A pipeline");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const pipelineId = checkedId(id, "A pipeline");
-
     if (archived && otherActivePipelines(pipelineId) === 0) {
       throw new ValidationError("This is the only pipeline in use. Add another before archiving it.");
     }
@@ -325,10 +327,11 @@ export function archivePipeline(id: string, archived: boolean): PipelineSettings
  * @rpc
  */
 export function deletePipeline(id: string): PipelineSettings {
+  const pipelineId = checkedId(id, "A pipeline");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const pipelineId = checkedId(id, "A pipeline");
     const stages = listStages(pipelineId);
 
     if (stages.some((stage) => stage.deals > 0) || stageHistoryCount(stages.map((stage) => stage.id)) > 0) {
@@ -359,8 +362,8 @@ function stageHistoryCount(stageIds: string[]): number {
   `.firstOrThrow().rows;
 }
 
-function findStage(id: string): StageWithCounts {
-  const stageId = checkedId(id, "A stage");
+/* The stage with an id that passed checkedId, or a NotFoundError. */
+function findStage(stageId: string): StageWithCounts {
   const stage = listStagesWhere(sql`s.id = ${stageId}`)[0];
 
   if (!stage) {
@@ -403,15 +406,23 @@ function listStagesWhere(where: Sql): StageWithCounts[] {
  * @rpc
  */
 export function saveStage(input: StageInput): PipelineSettings {
-  authorize(CrmDealsAction.ManagePipelines);
-
+  // The id of the stage, or of the pipeline a new stage is added to, is
+  // read once, here, and a value that is not an id is refused before the
+  // hook is asked.
   if (input.id === undefined) {
-    recordStage(input);
+    const pipelineId = checkedId(input.pipelineId, "A stage's pipeline");
+
+    authorize(CrmDealsAction.ManagePipelines);
+    recordStage({ ...input, pipelineId });
 
     return pipelineSettings();
   }
 
-  const stage = findStage(input.id);
+  const stageId = checkedId(input.id, "A stage");
+
+  authorize(CrmDealsAction.ManagePipelines);
+
+  const stage = findStage(stageId);
   const name = checkedName(input.name, "A stage");
   const winProbability = checkedProbability(input.winProbability);
 
@@ -435,10 +446,12 @@ export function saveStage(input: StageInput): PipelineSettings {
  * @rpc
  */
 export function moveStage(id: string, direction: Direction): PipelineSettings {
+  const stageId = checkedId(id, "A stage");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const stage = findStage(id);
+    const stage = findStage(stageId);
     const up = direction === "up";
 
     const neighbor = db.query<{ id: string; position: number }>`
@@ -478,10 +491,12 @@ export function moveStage(id: string, direction: Direction): PipelineSettings {
  * @rpc
  */
 export function archiveStage(id: string, archived: boolean): PipelineSettings {
+  const stageId = checkedId(id, "A stage");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const stage = findStage(id);
+    const stage = findStage(stageId);
 
     if (archived && stage.openDeals > 0) {
       throw new ValidationError(
@@ -521,10 +536,12 @@ function otherActiveStages(stage: Stage): number {
  * @rpc
  */
 export function deleteStage(id: string): PipelineSettings {
+  const stageId = checkedId(id, "A stage");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const stage = findStage(id);
+    const stage = findStage(stageId);
 
     if (stage.deals > 0 || stageHistoryCount([stage.id]) > 0) {
       throw new ValidationError("This stage has held deals, so it cannot be deleted. Archive it instead.");
@@ -549,17 +566,19 @@ export function deleteStage(id: string): PipelineSettings {
  * @rpc
  */
 export function saveLossReason(input: { id?: string; name: string }): PipelineSettings {
+  // The id is read once, here, and a value that is not an id is refused
+  // before the hook is asked.
+  const reasonId = input.id === undefined ? undefined : checkedId(input.id, "A loss reason");
+
   authorize(CrmDealsAction.ManagePipelines);
 
-  if (input.id === undefined) {
+  if (reasonId === undefined) {
     recordLossReason(input.name);
 
     return pipelineSettings();
   }
 
   const name = checkedName(input.name, "A loss reason");
-
-  const reasonId = checkedId(input.id, "A loss reason");
 
   refuseTaken(sql`crmDeals.lossReasons t`, name, reasonId, "loss reason");
 
@@ -583,10 +602,11 @@ export function saveLossReason(input: { id?: string; name: string }): PipelineSe
  * @rpc
  */
 export function moveLossReason(id: string, direction: Direction): PipelineSettings {
+  const reasonId = checkedId(id, "A loss reason");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const reasonId = checkedId(id, "A loss reason");
     const up = direction === "up";
 
     const reason = db.query<{ id: string; position: number }>`
@@ -637,12 +657,14 @@ export function moveLossReason(id: string, direction: Direction): PipelineSettin
  * @rpc
  */
 export function archiveLossReason(id: string, archived: boolean): PipelineSettings {
+  const reasonId = checkedId(id, "A loss reason");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.query`
     update crmDeals.lossReasons
     set archivedAt = case when ${archived}::boolean then coalesce(archivedAt, now()) end
-    where id = ${checkedId(id, "A loss reason")}
+    where id = ${reasonId}
   `;
 
   return pipelineSettings();
@@ -655,11 +677,11 @@ export function archiveLossReason(id: string, archived: boolean): PipelineSettin
  * @rpc
  */
 export function deleteLossReason(id: string): PipelineSettings {
+  const reasonId = checkedId(id, "A loss reason");
+
   authorize(CrmDealsAction.ManagePipelines);
 
   db.tx(() => {
-    const reasonId = checkedId(id, "A loss reason");
-
     const used = db.query<{ id: string }>`
       select d.id
       from crmDeals.deals d

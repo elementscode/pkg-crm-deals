@@ -83,7 +83,7 @@ export default function load(req: Request, res: Response): NewData {
     hasCompanies: hasCompanies(),
     hasContacts: hasContacts(),
     start: {
-      stageId: stages.some((stage) => stage.id === query.stage) ? String(query.stage) : stages[0]?.id ?? "",
+      stageId: stages.find((stage) => stage.id === query.stage)?.id ?? stages[0]?.id ?? "",
       ownerUserId: me ?? "",
       companyId,
       contactId,

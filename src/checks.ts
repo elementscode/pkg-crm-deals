@@ -1,11 +1,15 @@
 import { ValidationError } from "@elements/app";
 import { isDay } from "./models";
 
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/* The shape of a row id as the database writes one: lower case, with
+   nothing around it. */
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Whether text has the shape of a row id. Any other text names no row, and
- * is refused before it reaches the database as a malformed id.
+ * Whether a value is the text of a row id. Any other value names no row,
+ * and is refused before it reaches the database as a malformed id. The
+ * value is never converted: an array, a number, an object and a text with
+ * spaces or capitals are not ids.
  */
 export function isId(text: unknown): text is string {
   return typeof text === "string" && ID.test(text);
@@ -27,6 +31,20 @@ export function optionalId(text: string | null | undefined, what: string): strin
   }
 
   return checkedId(text, what);
+}
+
+/**
+ * The owner an app's page limits its deals to: null when the app gave none,
+ * which is undefined, null or "", and otherwise what it gave. A limit that
+ * is not an id is still a limit. It names no person, so the page holds no
+ * deal, and the authorize hook is asked about it as it was given.
+ */
+export function ownerLimit(given: unknown): string | null {
+  if (given === undefined || given === null || given === "") {
+    return null;
+  }
+
+  return given as string;
 }
 
 /** A day that may be left out: null, or the checked day. */

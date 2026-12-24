@@ -1,5 +1,5 @@
-import { LiveView, Request, Response } from "@elements/app";
-import { isId } from "../../checks";
+import { LiveView, NotFoundError, Request, Response } from "@elements/app";
+import { isId, ownerLimit } from "../../checks";
 import {
   allowed,
   authorize,
@@ -96,16 +96,24 @@ export interface DealLinks {
  * @server
  */
 export default function load(req: Request, res: Response, options: DealOptions = {}): DealData {
-  const onlyOwner = isId(options.onlyOwner) ? options.onlyOwner : null;
+  const id: unknown = req.params?.id;
+
+  // A value that is not the text of an id names no deal, and the hook is
+  // not asked about it.
+  if (!isId(id)) {
+    throw new NotFoundError("No deal has that id.");
+  }
+
+  const onlyOwner = ownerLimit(options.onlyOwner);
 
   authorize(CrmDealsAction.Read, onlyOwner);
 
-  const deal = findDeal(String(req.params?.id ?? ""));
+  const deal = findDeal(id);
 
   if (onlyOwner !== null && deal.ownerUserId !== onlyOwner) {
     // The same answer as for an id no deal has, so the page does not say
     // that the deal exists.
-    findDeal("");
+    throw new NotFoundError("No deal has that id.");
   }
 
   authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);

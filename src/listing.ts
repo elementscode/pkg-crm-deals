@@ -55,7 +55,7 @@ export function dealsQuery(query: Record<string, unknown>): DealsQuery {
   return {
     status: DEAL_STATUSES.some((status) => status === query.status) ? String(query.status) : "",
     stage: isId(query.stage) ? query.stage : "",
-    owner: query.owner === "none" || isId(query.owner) ? String(query.owner) : "",
+    owner: query.owner === "none" || isId(query.owner) ? query.owner : "",
     close: query.close === "overdue" || isMonth(query.close) ? String(query.close) : "",
     q: typeof query.q === "string" ? query.q.trim().slice(0, 100) : "",
     sort,

@@ -1,5 +1,5 @@
 import { LiveView, Request, Response } from "@elements/app";
-import { isId } from "../../checks";
+import { isId, ownerLimit } from "../../checks";
 import { allowed, authorize, crmDealsOptions, currentUser, hasCompanies, lastActivity, people } from "../../configure";
 import { directoryNames, openDealsView } from "../../deals";
 import {
@@ -162,7 +162,7 @@ function managesOf(deals: Deal[], me: string | null): Record<string, boolean> {
  * @server
  */
 export default function load(req: Request, res: Response, options: BoardOptions = {}): BoardData {
-  const onlyOwner = isId(options.onlyOwner) ? options.onlyOwner : null;
+  const onlyOwner = ownerLimit(options.onlyOwner);
 
   authorize(CrmDealsAction.Read, onlyOwner);
 
@@ -175,7 +175,7 @@ export default function load(req: Request, res: Response, options: BoardOptions 
   let owner = isId(options.defaultOwner) ? options.defaultOwner : "";
 
   if (query.owner !== undefined) {
-    owner = query.owner === "none" || isId(query.owner) ? String(query.owner) : "";
+    owner = query.owner === "none" || isId(query.owner) ? query.owner : "";
   }
 
   return {
@@ -192,7 +192,7 @@ export default function load(req: Request, res: Response, options: BoardOptions 
     hasDirectory: hasCompanies(),
     idleDays: idleDaysOf(rows, today),
     filter: {
-      pipeline: pipelines.some((pipeline) => pipeline.id === query.pipeline) ? String(query.pipeline) : "",
+      pipeline: pipelines.find((pipeline) => pipeline.id === query.pipeline)?.id ?? "",
       owner: onlyOwner === null ? owner : "",
       close: query.close === "overdue" || isMonth(query.close) ? String(query.close) : "",
       q: typeof query.q === "string" ? query.q.trim().slice(0, 100) : "",

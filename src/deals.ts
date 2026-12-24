@@ -64,8 +64,10 @@ function selectDeals(where: Sql, tail: Sql = sql``): Sql {
 function liveDealsSelect(partition: Partial<Deal>): Sql {
   const filters: Sql[] = [sql`true`];
 
+  // An id or an owner that is not the text of an id names no row, so the
+  // view holds none.
   if (partition.id) {
-    filters.push(sql`d.id = ${partition.id}`);
+    filters.push(isId(partition.id) ? sql`d.id = ${partition.id}` : sql`false`);
   }
 
   if (partition.status) {
@@ -73,7 +75,7 @@ function liveDealsSelect(partition: Partial<Deal>): Sql {
   }
 
   if (partition.ownerUserId) {
-    filters.push(sql`d.ownerUserId = ${partition.ownerUserId}`);
+    filters.push(isId(partition.ownerUserId) ? sql`d.ownerUserId = ${partition.ownerUserId}` : sql`false`);
   }
 
   return selectDeals(sql.join(filters, sql` and `));
@@ -85,13 +87,18 @@ function liveDealsSelect(partition: Partial<Deal>): Sql {
    so who may move the deal and which stages it may go to are decided from
    the stored row. */
 function moveLive(item: Deal): Deal {
-  authorizeMove(item.id, item.stageId);
+  requireUser();
+
+  const dealId = sentDealId(item.id);
+  const stageId = checkedId(item.stageId, "A deal's stage");
+
+  authorizeMove(dealId, stageId);
 
   if (typeof item.boardRank !== "number" || !Number.isFinite(item.boardRank)) {
     throw new ValidationError("A card's place on the board is a number.");
   }
 
-  return recordMove(item.id, item.stageId, { userId: currentUser() }, item.boardRank);
+  return recordMove(dealId, stageId, { userId: currentUser() }, item.boardRank);
 }
 
 /**
@@ -202,14 +209,34 @@ export function findDeal(id: string): Deal {
   return db.query<Deal>(selectDeals(sql`d.id = ${id}`)).firstOrThrow("No deal has that id.");
 }
 
-/* The deal a browser named by id, for an action. For an id no deal has,
-   the hook is asked about the action with no one deal, as for everyone's
-   deals. A person it refuses, such as a rep who has only their own deals,
-   gets the ForbiddenError another person's deal gives, so the answer does
-   not say whether the id names a deal. Only a person it allows gets the
-   NotFoundError. The caller then asks the hook about the deal returned. */
+/* The id of a deal as a browser sent it to a function it reaches. A value
+   that is not the text of a row id names no deal and throws the
+   NotFoundError before the authorize hook is asked. The value is not
+   converted, so the id the hook is asked about and the id written are this
+   one value. */
+function sentDealId(id: unknown): string {
+  if (!isId(id)) {
+    throw new NotFoundError("No deal has that id.");
+  }
+
+  return id;
+}
+
+/* An id among the changes to a deal: undefined when the field was left
+   out, so the deal keeps what it has, null for none, or the checked id. */
+function changedId(id: string | null | undefined, what: string): string | null | undefined {
+  return id === undefined ? undefined : optionalId(id, what);
+}
+
+/* The deal a browser named by an id that passed sentDealId, for an action.
+   For an id no deal has, the hook is asked about the action with no one
+   deal, as for everyone's deals. A person it refuses, such as a rep who has
+   only their own deals, gets the ForbiddenError another person's deal
+   gives, so the answer does not say whether the id names a deal. Only a
+   person it allows gets the NotFoundError. The caller then asks the hook
+   about the deal returned. */
 function dealNamed(id: string, action: CrmDealsAction): Deal {
-  const deal = isId(id) ? db.query<Deal>(selectDeals(sql`d.id = ${id}`)).first() : undefined;
+  const deal = db.query<Deal>(selectDeals(sql`d.id = ${id}`)).first();
 
   if (!deal) {
     authorize(action);
@@ -814,26 +841,21 @@ export function recordReopened(id: string, actor: Actor = {}): Deal {
   return setStatus(id, DealStatus.Open, null, DealChangeKind.Reopened, actor);
 }
 
-/* Authorizes a change to one deal: the hook is told who owns it. */
+/* Authorizes a change to one deal: the hook is told who owns it. The id
+   passed sentDealId. */
 function authorizeDeal(id: string): void {
-  requireUser();
   authorize(CrmDealsAction.ManageDeals, dealNamed(id, CrmDealsAction.ManageDeals).ownerUserId, DealsScope.One);
 }
 
 /* Authorizes a move of one deal from its stored row: the hook is told who
    owns it, and the stage is one of the pipeline the deal is in. A person
-   moves a deal along its own pipeline. A stage no row has is left to
-   recordMove, which says so. */
+   moves a deal along its own pipeline. Both ids were checked by the caller
+   before this asks the hook. A stage no row has is left to recordMove,
+   which says so. */
 function authorizeMove(id: string, stageId: string): void {
-  requireUser();
-
   const stored = dealNamed(id, CrmDealsAction.ManageDeals);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
-
-  if (!isId(stageId)) {
-    return;
-  }
 
   const stage = db.query<{ pipelineId: string }>`
     select s.pipelineId
@@ -867,12 +889,20 @@ function checkOwnerOffered(ownerUserId: string | null | undefined): void {
  */
 export function createDeal(input: NewDeal): Deal {
   const me = currentUser();
+
+  // Every id the deal names is read once, here, and a value that is not an
+  // id is refused before the hook is asked. The deal is stored with these
+  // values and never with the ones the browser sent.
+  const sentStage: unknown = input.stageId;
   const ownerUserId = input.ownerUserId === undefined ? me : optionalId(input.ownerUserId, "A deal's owner");
+  const stageId = sentStage === undefined || sentStage === null ? undefined : checkedId(sentStage, "A deal's stage");
+  const companyId = optionalId(input.companyId, "A deal's company");
+  const contactId = optionalId(input.contactId, "A deal's contact");
 
   authorize(CrmDealsAction.ManageDeals, ownerUserId, DealsScope.One);
   checkOwnerOffered(ownerUserId);
 
-  return recordDeal({ ...input, ownerUserId }, { userId: me });
+  return recordDeal({ ...input, ownerUserId, stageId, companyId, contactId }, { userId: me });
 }
 
 /**
@@ -884,16 +914,23 @@ export function createDeal(input: NewDeal): Deal {
 export function updateDeal(id: string, changes: DealChanges): Deal {
   requireUser();
 
-  const stored = dealNamed(id, CrmDealsAction.ManageDeals);
+  // The deal's id and every id among the changes are read once, here, and
+  // a value that is not an id is refused before the hook is asked. Every
+  // line below uses these values and never the ones the browser sent.
+  const dealId = sentDealId(id);
+  const ownerUserId = changedId(changes.ownerUserId, "A deal's owner");
+  const companyId = changedId(changes.companyId, "A deal's company");
+  const contactId = changedId(changes.contactId, "A deal's contact");
+  const stored = dealNamed(dealId, CrmDealsAction.ManageDeals);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
 
-  if (changes.ownerUserId !== undefined && (changes.ownerUserId || null) !== stored.ownerUserId) {
-    authorize(CrmDealsAction.ManageDeals, optionalId(changes.ownerUserId, "A deal's owner"), DealsScope.One);
-    checkOwnerOffered(changes.ownerUserId);
+  if (ownerUserId !== undefined && ownerUserId !== stored.ownerUserId) {
+    authorize(CrmDealsAction.ManageDeals, ownerUserId, DealsScope.One);
+    checkOwnerOffered(ownerUserId);
   }
 
-  return recordDealChanges(id, changes, { userId: currentUser() });
+  return recordDealChanges(dealId, { ...changes, ownerUserId, companyId, contactId }, { userId: currentUser() });
 }
 
 /**
@@ -903,9 +940,14 @@ export function updateDeal(id: string, changes: DealChanges): Deal {
  * @rpc
  */
 export function moveDeal(id: string, stageId: string): Deal {
-  authorizeMove(id, stageId);
+  requireUser();
 
-  return recordMove(id, stageId, { userId: currentUser() });
+  const dealId = sentDealId(id);
+  const toStageId = checkedId(stageId, "A deal's stage");
+
+  authorizeMove(dealId, toStageId);
+
+  return recordMove(dealId, toStageId, { userId: currentUser() });
 }
 
 /**
@@ -914,9 +956,13 @@ export function moveDeal(id: string, stageId: string): Deal {
  * @rpc
  */
 export function winDeal(id: string): Deal {
-  authorizeDeal(id);
+  requireUser();
 
-  return recordWon(id, { userId: currentUser() });
+  const dealId = sentDealId(id);
+
+  authorizeDeal(dealId);
+
+  return recordWon(dealId, { userId: currentUser() });
 }
 
 /**
@@ -925,9 +971,14 @@ export function winDeal(id: string): Deal {
  * @rpc
  */
 export function loseDeal(id: string, lossReasonId: string, note: string | null = null): Deal {
-  authorizeDeal(id);
+  requireUser();
 
-  return recordLost(id, lossReasonId, note, { userId: currentUser() });
+  const dealId = sentDealId(id);
+  const reasonId = checkedId(lossReasonId, "A lost deal's reason");
+
+  authorizeDeal(dealId);
+
+  return recordLost(dealId, reasonId, note, { userId: currentUser() });
 }
 
 /**
@@ -936,9 +987,13 @@ export function loseDeal(id: string, lossReasonId: string, note: string | null =
  * @rpc
  */
 export function reopenDeal(id: string): Deal {
-  authorizeDeal(id);
+  requireUser();
 
-  return recordReopened(id, { userId: currentUser() });
+  const dealId = sentDealId(id);
+
+  authorizeDeal(dealId);
+
+  return recordReopened(dealId, { userId: currentUser() });
 }
 
 /**
@@ -951,7 +1006,7 @@ export function reopenDeal(id: string): Deal {
 export function dealOutcome(id: string): DealStatus {
   requireUser();
 
-  const deal = dealNamed(id, CrmDealsAction.Read);
+  const deal = dealNamed(sentDealId(id), CrmDealsAction.Read);
 
   authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);
 
@@ -991,7 +1046,9 @@ export function companyChoices(search: string): DirectoryEntry[] {
  * @rpc
  */
 export function contactChoices(search: string, companyId: string | null = null): DirectoryEntry[] {
+  const chosen = optionalId(companyId, "A company");
+
   authorize(CrmDealsAction.Read);
 
-  return contacts({ search: String(search).trim().slice(0, 100), companyId: optionalId(companyId, "A company") });
+  return contacts({ search: String(search).trim().slice(0, 100), companyId: chosen });
 }

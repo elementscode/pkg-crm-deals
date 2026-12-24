@@ -1,5 +1,5 @@
 import { Request, Response } from "@elements/app";
-import { isId } from "../../checks";
+import { isId, ownerLimit } from "../../checks";
 import { allowed, authorize, crmDealsOptions, currentUser, people } from "../../configure";
 import { directoryNames, listDealsPage } from "../../deals";
 import { DealsQuery, dealsQuery, filterOf } from "../../listing";
@@ -94,15 +94,18 @@ export interface DealsLinks {
  * @server
  */
 export default function load(req: Request, res: Response, options: DealsOptions = {}): DealsData {
-  const onlyOwner = isId(options.onlyOwner) ? options.onlyOwner : null;
+  const onlyOwner = ownerLimit(options.onlyOwner);
 
   authorize(CrmDealsAction.Read, onlyOwner);
 
   const asked = req.query ?? {};
   const query = dealsQuery(asked);
 
+  // A limit that is not an id names no person, so the table holds no deal.
+  const nobody = onlyOwner !== null && !isId(onlyOwner);
+
   if (onlyOwner !== null) {
-    query.owner = onlyOwner;
+    query.owner = nobody ? "" : onlyOwner;
   } else if (asked.owner === undefined && isId(options.defaultOwner)) {
     query.owner = options.defaultOwner;
   }
@@ -110,7 +113,7 @@ export default function load(req: Request, res: Response, options: DealsOptions 
   const filter = filterOf(query);
   const descending = query.dir === "desc";
   let page = pageNumber(asked.page);
-  let list = listDealsPage(filter, query.sort, descending, page, DEALS_PAGE_SIZE);
+  let list = nobody ? { rows: [], total: 0 } : listDealsPage(filter, query.sort, descending, page, DEALS_PAGE_SIZE);
 
   // A page past the last one, as an old link can ask for, shows the last.
   if (list.rows.length === 0 && list.total > 0) {
@@ -133,6 +136,6 @@ export default function load(req: Request, res: Response, options: DealsOptions 
     currentUserId: currentUser(),
     names: directoryNames(list.rows),
     ownerLocked: onlyOwner !== null,
-    canExport: allowed(CrmDealsAction.Export, onlyOwner),
+    canExport: !nobody && allowed(CrmDealsAction.Export, onlyOwner),
   };
 }

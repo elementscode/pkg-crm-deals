@@ -525,6 +525,11 @@ function canManage(data: BoardData, deal: Deal): boolean {
   return data.manages[deal.ownerUserId ?? ""] === true;
 }
 
+/* The count the app put on a deal's card, or 0 when it put none. */
+function badgeCount(data: BoardData, deal: Deal): number {
+  return data.cardBadges[deal.id]?.count ?? 0;
+}
+
 /* The amount of a card. A deal with no amount yet says so quietly. */
 function amountText(data: BoardData, deal: Deal): string {
   return deal.amountCents === 0 ? "No amount" : formatCents(deal.amountCents, data.currency);
@@ -877,6 +882,14 @@ function undo(ui: BoardUi): void {
           >
             <div class="crm-deals-card-top">
               <a class="crm-deals-card-name" href={links.deal(deal.id)}>{deal.name}</a>
+
+              <span
+                e:if={badgeCount(data, deal) > 0}
+                class="crm-deals-card-badge"
+                role="img"
+                title={data.cardBadges[deal.id]?.label}
+                aria-label={data.cardBadges[deal.id]?.label}
+              >{badgeCount(data, deal) > 99 ? "99+" : badgeCount(data, deal)}</span>
 
               <DropdownMenu>
                 <Button

@@ -108,6 +108,36 @@ export interface Deal {
 }
 
 /**
+ * A small count an app puts on a deal's card on the board, such as the
+ * unread messages of the deal's conversation. The card draws the count
+ * while it is above 0, and label is what the count means in words, such as
+ * "3 unread messages", read by a screen reader and shown on hover.
+ */
+export interface CardBadge {
+  count: number;
+  label: string;
+}
+
+/**
+ * The board's data with the counts an app puts on the cards, by deal id.
+ * The app's template calls it in the default value of a private attribute
+ * and passes the result to `<Board>`. The board calls `badges` each time it
+ * draws a count, so when `badges` reads live rows a card's count changes
+ * the moment a row does, with no reload.
+ */
+export function withCardBadges<T extends { cardBadges: Record<string, CardBadge> }>(
+  data: T,
+  badges: () => Record<string, CardBadge>,
+): T {
+  return {
+    ...data,
+    get cardBadges(): Record<string, CardBadge> {
+      return badges();
+    },
+  };
+}
+
+/**
  * A deal to add. With no stageId it starts in the first stage of the first
  * pipeline. A field left out is null, and the amount is 0.
  */

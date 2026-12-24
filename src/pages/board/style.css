@@ -128,6 +128,24 @@
     text-decoration: underline;
   }
 
+  /* The count an app puts on a card, between the name and the menu. It is
+     lower than the name's first line, so a card with a count is as tall as
+     a card with none. */
+  .crm-deals-card-badge {
+    flex: none;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding-inline: var(--space-1);
+    border-radius: var(--radius-pill);
+    background: var(--bg-inverse);
+    color: var(--ink-inverse);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums lining-nums;
+    line-height: 1.125rem;
+    text-align: center;
+  }
+
   /* The menu button has no box until the pointer is over it or it has the
      focus, and it stands on the name's line without making the line
      taller. With a mouse it is drawn while the pointer is over its card,

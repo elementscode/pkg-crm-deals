@@ -273,6 +273,37 @@ and the column's count and total change. The person who marked it gets a
 line with Undo, which calls `reopenDeal`. With `onlyOwner`, a deal given to
 another owner is removed from the page.
 
+A card draws a count the app gives it, between the deal's name and the menu
+button: `BoardData.cardBadges` holds a `CardBadge` (`{ count, label }`) by
+deal id, and a count of 0 draws nothing. The app's template sets it with
+`withCardBadges` from `@elements/crm-deals/models` in a private attribute
+and passes that attribute to `<Board>`. The board calls the app's function
+each time it draws a count, so a function that reads live rows changes a
+card's count with no reload:
+
+```ehtml app/pages/deals/board/template.ehtml
+function unreadBadges(unread: LiveView<Follower>): Record<string, CardBadge> {
+  const badges: Record<string, CardBadge> = {};
+
+  for (const row of unread) {
+    if (row.subjectKind === "deal" && row.unread > 0) {
+      badges[row.subjectId] = { count: row.unread, label: `${row.unread} unread messages` };
+    }
+  }
+
+  return badges;
+}
+
+<html lang="en" (
+  data: BoardData,
+  unread: LiveView<Follower>,
+  private board: BoardData = withCardBadges(data, () => unreadBadges(unread)),
+)>
+  ...
+  <Board data={board} links={...} />
+</html>
+```
+
 ## Configuration
 
 `configure(opts?: CrmDealsOptions, hooks?: CrmDealsHooks): void`. The app's

@@ -3,6 +3,7 @@ import { isId } from "../../checks";
 import { allowed, authorize, crmDealsOptions, currentUser, hasCompanies, lastActivity, people } from "../../configure";
 import { directoryNames, openDealsView } from "../../deals";
 import {
+  CardBadge,
   CrmDealsAction,
   Deal,
   DirectoryNames,
@@ -87,6 +88,13 @@ export interface BoardData {
    * id, with "" for deals with no owner.
    */
   manages: Record<string, boolean>;
+
+  /**
+   * A count the app puts on a deal's card, by deal id. load leaves it
+   * empty. The app's page sets it, and a card shows the count the moment
+   * the app's template changes it.
+   */
+  cardBadges: Record<string, CardBadge>;
 }
 
 /**
@@ -169,7 +177,7 @@ export default function load(req: Request, res: Response, options: BoardOptions 
   }
 
   return {
-    title: "Deals",
+    title: "Pipeline",
     currency: crmDealsOptions().currency,
     today,
     pipelines,
@@ -189,5 +197,6 @@ export default function load(req: Request, res: Response, options: BoardOptions 
     },
     ownerLocked: onlyOwner !== null,
     manages: managesOf(rows, me),
+    cardBadges: {},
   };
 }

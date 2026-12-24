@@ -1,6 +1,6 @@
 import { NotFoundError, test, assert, equal, throws } from "@elements/app";
 import { recordDealChanges, recordLost, recordMove } from "./deals";
-import { IDLE_DAYS } from "./models";
+import { IDLE_DAYS, withCardBadges } from "./models";
 import boardLoad from "./pages/board";
 import { Board } from "./pages/board/template";
 import dealLoad from "./pages/deal";
@@ -77,6 +77,29 @@ test("pages", () => {
 
     assert(plain.includes("<span>Harbor Dental</span>"), "with no company page the name is text");
     assert(!links(plain).some((href) => href.startsWith("/y-company/")));
+  });
+
+  test("a card shows the count an app puts on it, read again each time it is asked", () => {
+    setUp();
+
+    const made = pipeline();
+    const counted = deal(made.first.id, { name: "Counted card" });
+    const data = boardLoad(request({}, { pipeline: made.pipeline.id }), RESPONSE);
+
+    equal(data.title, "Pipeline");
+    equal(data.cardBadges, {}, "load puts no count on a card");
+    assert(!new Board({ data, links: LINKS }).toHtml().includes("crm-deals-card-badge"));
+
+    let count = 3;
+    const badged = withCardBadges(data, () => ({ [counted.id]: { count, label: `${count} unread messages` } }));
+    const page = clean(new Board({ data: badged, links: LINKS }).toHtml());
+
+    assert(page.includes("aria-label='3 unread messages'") || page.includes('aria-label="3 unread messages"'));
+    equal(badged.deals, data.deals, "every other member is the board's own");
+
+    count = 0;
+    equal(badged.cardBadges[counted.id].count, 0, "the app's function is asked again");
+    assert(!new Board({ data: badged, links: LINKS }).toHtml().includes("crm-deals-card-badge"), "0 draws nothing");
   });
 
   test("the board's owner filter starts where the app says, and the address overrides it", () => {

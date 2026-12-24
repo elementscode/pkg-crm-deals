@@ -39,7 +39,7 @@ import {
   savePipeline,
   saveStage,
 } from "./pipelines";
-import { ADA, BEN, RESPONSE, allowOnly, deal, pipeline, reason, request, setUp, unique } from "./test-data";
+import { ADA, BEN, NO_ID, RESPONSE, allowOnly, deal, pipeline, reason, request, setUp, unique } from "./test-data";
 
 const ACTIONS = [
   CrmDealsAction.Read,
@@ -274,23 +274,28 @@ test("authorize", () => {
         "dealOutcome of a deal nobody owns": () => dealOutcome(nobodys.id),
         "deal load of a deal nobody owns": () => dealLoad(request({ id: nobodys.id }), RESPONSE),
         "a card of a deal nobody owns": () => openDealsView().update({ ...nobodys, stageId: made.made.second.id, boardRank: 2 }),
-        "a deal added through the board": () => openDealsView().insert({ name: "Sneaked in" }),
-        "a deal deleted through the board": () => openDealsView().delete(nobodys),
-        "a history row added": () => dealChangesView(nobodys.id).insert({ dealId: nobodys.id }),
+
+        // An id no deal has is refused like one a deal has, so nobody learns which ids exist.
+        "updateDeal of no deal": () => updateDeal(NO_ID, { name: "Taken" }),
+        "moveDeal of no deal": () => moveDeal(NO_ID, made.made.second.id),
+        "winDeal of no deal": () => winDeal(NO_ID),
+        "dealOutcome of no deal": () => dealOutcome(NO_ID),
+        "a card of no deal": () => openDealsView().update({ ...nobodys, id: NO_ID, boardRank: 2 }),
       };
 
       for (const group of Object.values(guarded(made))) {
         Object.assign(calls, group);
       }
 
+      // Nobody is refused with the error of a missing sign-in, a 401.
       for (const [name, call] of Object.entries(calls)) {
         const err = throws(call);
 
-        assert(err instanceof ForbiddenError, `${hookName}: ${name} threw ${err}`);
-        equal(err.message, new ForbiddenError().message, name);
+        assert(err instanceof AuthError, `${hookName}: ${name} threw ${err}`);
+        equal(err.message, new AuthError().message, name);
       }
 
-      equal(allowed(CrmDealsAction.Read), false, hookName);
+      assert(throws(() => allowed(CrmDealsAction.Read)) instanceof AuthError, hookName);
       equal(asked, 0, `${hookName}: the hook is not asked about nobody`);
       equal(counts(), before, `${hookName}: nothing was written`);
     }
@@ -301,11 +306,11 @@ test("authorize", () => {
 
     for (const answer of answers) {
       setUp({ currentUserId: (() => answer) as never });
-      assert(throws(() => boardLoad(request(), RESPONSE)) instanceof ForbiddenError, `${String(answer)} is nobody`);
+      assert(throws(() => boardLoad(request(), RESPONSE)) instanceof AuthError, `${String(answer)} is nobody`);
     }
 
     configure({}, { authorize: () => true });
-    assert(throws(() => boardLoad(request(), RESPONSE)) instanceof ForbiddenError, "no currentUserId hook is nobody");
+    assert(throws(() => boardLoad(request(), RESPONSE)) instanceof AuthError, "no currentUserId hook is nobody");
   });
 
   test("a hook that refuses Read refuses every read and nothing else", () => refusesOnly(CrmDealsAction.Read));
@@ -326,7 +331,7 @@ test("authorize", () => {
     const made = rows();
     const before = counts();
 
-    configure();
+    configure({}, { currentUserId: () => ADA.id });
 
     for (const calls of Object.values(guarded(made))) {
       for (const [name, call] of Object.entries(calls)) {

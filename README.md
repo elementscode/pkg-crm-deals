@@ -60,7 +60,7 @@ crmDeals.configure({}, {
 
 `authorize` and `currentUserId` are the hooks the pages need, and this call
 takes both from `@elements/auth`. Every page and function is for a signed-in
-user: with nobody signed in the package refuses with a `ForbiddenError`
+user: with nobody signed in the package throws an `AuthError`
 before it asks `authorize`. With no other hook a deal's company and contact
 are typed names. The install creates one pipeline, Sales, with four stages,
 and five loss reasons.
@@ -261,7 +261,7 @@ can be left out.
 | Hook | Type | What the app supplies |
 |---|---|---|
 | `authorize` | `(action: CrmDealsAction, about: DealsRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, ownerUserId, scope }`. `scope` is `DealsScope.One` for a request about one deal, where a null `ownerUserId` is a deal nobody owns, and `DealsScope.Many` for every other request, where null is everyone's deals. |
-| `currentUserId` | `() => string \| null` | The signed-in person's id: who the history names, and who "Mine" is. `null` is nobody, and every page and function then throws a `ForbiddenError`. |
+| `currentUserId` | `() => string \| null` | The signed-in person's id: who the history names, and who "Mine" is. `null` is nobody, and every page and function then throws an `AuthError`. |
 | `users` | `() => Person[]` | The people a deal can belong to: `{ id, name }`. |
 | `companies` | `(query: DirectoryQuery) => DirectoryEntry[]` | The app's companies as `{ id, name }`. `query.ids` asks for those ids, and `query.search` for at most twenty companies whose name matches what a person typed. |
 | `contacts` | `(query: DirectoryQuery) => DirectoryEntry[]` | The app's contacts, asked the same way. On a search `query.companyId` is the company chosen on the form, or `null`. |

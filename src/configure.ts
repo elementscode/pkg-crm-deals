@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { AuthError, ForbiddenError } from "@elements/app";
 import { CrmDealsAction, DealEvent, DealsRequest, DealsScope, DirectoryEntry, Person } from "./models";
 
 /**
@@ -35,7 +35,7 @@ export interface CrmDealsHooks {
    * thrown on unchanged. Every page's load function, every `@rpc` function
    * and the board's live move call it first. With nobody signed in, which is
    * a `currentUserId` that answers null or is not passed, the package
-   * refuses with a ForbiddenError and does not call it.
+   * refuses with an AuthError and does not call it.
    *
    * `about.userId` is the current user and `about.ownerUserId` the owner of
    * the deal the request reads or changes, so
@@ -138,15 +138,12 @@ export async function authorizeAsync(
   ownerUserId: string | null = null,
   scope: DealsScope = DealsScope.Many,
 ): Promise<void> {
-  if (!hooks.authorize) {
-    throw new ForbiddenError();
-  }
-
-  const userId = await currentUserAsync();
-
   // Nobody is signed in. The package has no public action, so it refuses
-  // here and the hook is never asked to decide for nobody.
-  if (userId === null) {
+  // here, with the error of a missing sign-in, and the hook is never asked
+  // to decide for nobody.
+  const userId = await requireUserAsync();
+
+  if (!hooks.authorize) {
     throw new ForbiddenError();
   }
 
@@ -206,6 +203,29 @@ export async function currentUserAsync(): Promise<string | null> {
   const userId = hooks.currentUserId ? await hooks.currentUserId() : null;
 
   return typeof userId === "string" && userId !== "" ? userId : null;
+}
+
+/**
+ * The id of the current user, or an AuthError when nobody is signed in. A
+ * function a browser reaches calls it before it reads a deal by an id the
+ * browser sent, so nobody learns whether an id names a deal.
+ *
+ * @server
+ * @redirect to=requireUserAsync
+ */
+export function requireUser(): string {
+  throw new Error("@elements/crm-deals: requireUser() is called through requireUserAsync().");
+}
+
+/** @server */
+export async function requireUserAsync(): Promise<string> {
+  const userId = await currentUserAsync();
+
+  if (userId === null) {
+    throw new AuthError();
+  }
+
+  return userId;
 }
 
 /**

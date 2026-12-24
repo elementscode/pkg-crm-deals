@@ -1,6 +1,6 @@
 import { ForbiddenError, LiveTable, LiveView, NotFoundError, Sql, ValidationError, db, sql } from "@elements/app";
 import { checkedAmount, checkedId, checkedName, isId, optionalDay, optionalId, typed } from "./checks";
-import { authorize, companies, contacts, currentUser, people, reportChange } from "./configure";
+import { authorize, companies, contacts, currentUser, people, reportChange, requireUser } from "./configure";
 import {
   Actor,
   CrmDealsAction,
@@ -798,6 +798,7 @@ export function recordReopened(id: string, actor: Actor = {}): Deal {
 
 /* Authorizes a change to one deal: the hook is told who owns it. */
 function authorizeDeal(id: string): void {
+  requireUser();
   authorize(CrmDealsAction.ManageDeals, findDeal(id).ownerUserId, DealsScope.One);
 }
 
@@ -806,6 +807,8 @@ function authorizeDeal(id: string): void {
    moves a deal along its own pipeline. A stage no row has is left to
    recordMove, which says so. */
 function authorizeMove(id: string, stageId: string): void {
+  requireUser();
+
   const stored = findDeal(id);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
@@ -861,6 +864,8 @@ export function createDeal(input: NewDeal): Deal {
  * @rpc
  */
 export function updateDeal(id: string, changes: DealChanges): Deal {
+  requireUser();
+
   const stored = findDeal(id);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
@@ -926,6 +931,8 @@ export function reopenDeal(id: string): Deal {
  * @rpc
  */
 export function dealOutcome(id: string): DealStatus {
+  requireUser();
+
   const deal = findDeal(id);
 
   authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);

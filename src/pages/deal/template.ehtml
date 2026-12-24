@@ -5,7 +5,7 @@ import { Badge } from "@elements/ui/badge";
 import { Button } from "@elements/ui/button";
 import { Card, CardContent } from "@elements/ui/card";
 import { DetailItem, DetailList } from "@elements/ui/detail-list";
-import { Dialog, DialogClose } from "@elements/ui/dialog";
+import { Dialog } from "@elements/ui/dialog";
 import { Empty } from "@elements/ui/empty";
 import { PageHeader } from "@elements/ui/page-header";
 import { dealNames, moveDeal, reopenDeal, winDeal } from "../../deals";
@@ -284,12 +284,12 @@ function who(data: DealData, change: DealChange): string {
             <CardContent>
               <DetailList>
                 <DetailItem label="Amount" value={formatCents(deal.amountCents, data.currency)} numeric />
-                <DetailItem label="Expected close" unknownLabel="No close day">
-                  <span e:if={deal.expectedCloseOn !== null} class={isPastClose(deal, data.today) ? "crm-deals-deal-late" : ""}>
-                    {formatDate(deal.expectedCloseOn ?? data.today)}
-                  </span>
-                  <span e:else class="crm-deals-deal-none">Not set</span>
-                </DetailItem>
+                <DetailItem
+                  label="Expected close"
+                  value={deal.expectedCloseOn === null ? "" : formatDate(deal.expectedCloseOn)}
+                  unknownLabel="No close day"
+                  class={isPastClose(deal, data.today) ? "crm-deals-deal-late" : ""}
+                />
                 <DetailItem label="Owner" value={personName(data.users, deal.ownerUserId)} unknownLabel="No owner" />
                 <DetailItem
                   label="Company"
@@ -330,8 +330,9 @@ function who(data: DealData, change: DealChange): string {
         </section>
       </div>
 
-      <Dialog open={ui.editing} title="Edit deal" size="lg">
+      <Dialog open={ui.editing} title="Edit deal">
         <DealForm
+          inDialog
           deal={deal}
           pipelines={data.pipelines}
           stages={data.stages}
@@ -340,9 +341,8 @@ function who(data: DealData, change: DealChange): string {
           hasCompanies={data.hasCompanies}
           hasContacts={data.hasContacts}
           onSaved={(changed: Deal) => saved(ui, changed)}
-        >
-          <DialogClose><Button>Cancel</Button></DialogClose>
-        </DealForm>
+        />
+
       </Dialog>
 
       <LostDialog open={ui.losing} deal={deal} reasons={data.lossReasons.filter((reason) => reason.archivedAt === null)} onLost={() => {}} />

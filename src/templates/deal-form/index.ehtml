@@ -2,6 +2,7 @@ import "./style.css";
 import { Button } from "@elements/ui/button";
 import { Combobox } from "@elements/ui/combobox";
 import { Field } from "@elements/ui/field";
+import { DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
 import { Input } from "@elements/ui/input";
 import { NativeSelect } from "@elements/ui/native-select";
@@ -186,7 +187,7 @@ function save(
   const amountCents = parseDollars(form.amount.trim() === "" ? "0" : form.amount);
 
   state.error = "";
-  state.amountError = amountCents === null ? "Write an amount such as 12,500 or 12500.50." : "";
+  state.amountError = amountCents === null ? "Write an amount such as 12,500." : "";
 
   if (amountCents === null) {
     return;
@@ -227,7 +228,9 @@ function save(
  * deal its stage. With a company directory connected the company is
  * searched for, and with none it is typed. onSaved is called with the
  * saved deal. The default slot is drawn after the save button, for a
- * cancel control.
+ * cancel control. With inDialog the form is the content of a dialog: its
+ * buttons are at the end of the dialog, Cancel and then the save button,
+ * and Cancel closes the dialog.
  */
 <DealForm (
   deal: Deal | null = null,
@@ -239,6 +242,7 @@ function save(
   hasContacts: boolean,
   onSaved: (deal: Deal) => unknown,
   start: DealFormStart = { stageId: "", ownerUserId: "", companyId: "", contactId: "" },
+  inDialog: boolean = false,
   private form: DealFormFields = fieldsOf(deal, start),
   private state: SaveState = { error: "", amountError: "", saving: false },
   private company: Search = searchOf(deal ? deal.companyId ?? "" : start.companyId, names.companies),
@@ -247,7 +251,7 @@ function save(
   <form class="crm-deals-form" onsubmit={() => save(deal, form, state, hasCompanies, hasContacts, onSaved)}>
     <FormSection>
       <Field label="Deal name" required>
-        <Input name="name" value={form.name} placeholder="Fleet contract" required />
+        <Input name="name" value={form.name} required />
       </Field>
 
       <FormRow>
@@ -283,7 +287,7 @@ function save(
             items={company.found}
             filter={null}
             loading={company.loading}
-            placeholder="Search companies"
+            placeholder="Search"
             showClear
             block
             onInputValueChange={(typed: string) => findCompanies(company, typed)}
@@ -299,7 +303,7 @@ function save(
             items={contact.found}
             filter={null}
             loading={contact.loading}
-            placeholder="Search contacts"
+            placeholder="Search"
             showClear
             block
             onInputValueChange={(typed: string) => findContacts(contact, typed, form.companyId)}
@@ -313,7 +317,16 @@ function save(
       </Field>
     </FormSection>
 
-    <FormFooter>
+    <p e:if={inDialog} class="crm-deals-form-dialog-error" role="alert">{state.error}</p>
+
+    <DialogFooter e:if={inDialog}>
+      <DialogClose><Button>Cancel</Button></DialogClose>
+      <Button type="submit" variant="primary" class="crm-deals-form-save" loading={state.saving}>
+        {deal === null ? "Create deal" : "Save changes"}
+      </Button>
+    </DialogFooter>
+
+    <FormFooter e:else>
       <Button type="submit" variant="primary" class="crm-deals-form-save" loading={state.saving}>
         {deal === null ? "Create deal" : "Save changes"}
       </Button>

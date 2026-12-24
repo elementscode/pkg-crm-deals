@@ -19,6 +19,16 @@
     font-size: var(--text-sm);
   }
 
+  /* What a refused save says in a dialog, on a line over the buttons that
+     is held while it is empty. It stands in the space the fields leave
+     under themselves, so the buttons follow the fields closely. */
+  .crm-deals-form-dialog-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin-block: calc(var(--space-8) * -1) var(--space-2);
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
   /* Wide enough for "Create deal" and "Save changes", so the button keeps
      its size. */
   .crm-deals-form-save {

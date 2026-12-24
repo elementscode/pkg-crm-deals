@@ -1,6 +1,6 @@
 import "./style.css";
 import { Button } from "@elements/ui/button";
-import { Dialog, DialogFooter } from "@elements/ui/dialog";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
 import { Field } from "@elements/ui/field";
 import { NativeSelect } from "@elements/ui/native-select";
 import { Textarea } from "@elements/ui/textarea";
@@ -76,7 +76,8 @@ function markLost(deal: Deal | null, losing: Losing, done: (deal: Deal) => unkno
         <Textarea name="note" value={losing.note} rows={3} placeholder="Optional" />
       </Field>
 
-      <DialogFooter closeButton closeLabel="Cancel">
+      <DialogFooter>
+        <DialogClose><Button>Cancel</Button></DialogClose>
         <Button type="submit" variant="danger" loading={losing.saving}>Mark lost</Button>
       </DialogFooter>
     </form>

@@ -139,12 +139,9 @@
     display: none;
   }
 
-  .crm-deals-deal-late {
+  /* The expected close day of an open deal that is past it. */
+  .crm-deals-deal-late .detail-value {
     color: var(--danger-ink);
-  }
-
-  .crm-deals-deal-none {
-    color: var(--ink-dim);
   }
 
   .crm-deals-deal-heading {

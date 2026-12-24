@@ -155,22 +155,29 @@ function sampleId(n: number): string {
   return `5a3b1e5a-dea1-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-function checkedCount(value: number | undefined, fallback: number, most: number, what: string): number {
+function checkedCount(value: number | undefined, fallback: number, what: string): number {
   const count = value ?? fallback;
 
-  if (!Number.isInteger(count) || count < 1 || count > most) {
-    throw new ValidationError(`${what} is a whole number from 1 to ${most}.`);
+  if (!Number.isSafeInteger(count) || count < 1) {
+    throw new ValidationError(`${what} is a whole number, 1 or more.`);
   }
 
   return count;
 }
+
+/* How many steps one transaction writes. A large sample is written in
+   several transactions, each a run of steps in date order. */
+const BATCH = 1000;
 
 /* The deal with a number, as the options describe it. */
 function dealOf(n: number, options: SampleOptions, closeOn: string): NewDeal {
 
   // Fifteen subjects and eight endings share no factor, so the first 120
   // deals each have a name of their own and no two in a row end the same.
-  const subject = SUBJECTS[n % SUBJECTS.length] + TERMS[n % TERMS.length];
+  // Past 120 the names come round again with a number after them:
+  // "Renewal, spring 2".
+  const round = Math.floor(n / (SUBJECTS.length * TERMS.length));
+  const subject = SUBJECTS[n % SUBJECTS.length] + TERMS[n % TERMS.length] + (round === 0 ? "" : ` ${round + 1}`);
   const owners = (options.owners ?? []).filter(isId);
   const companies = (options.companies ?? []).filter((company) => isId(company.id));
 
@@ -222,8 +229,8 @@ export function sample(options: SampleOptions = {}): SampleCounts {
     throw new ForbiddenError();
   }
 
-  const total = checkedCount(options.deals, 120, 2000, "The number of sample deals");
-  const months = checkedCount(options.months, 12, 60, "The number of months");
+  const total = checkedCount(options.deals, 120, "The number of sample deals");
+  const months = checkedCount(options.months, 12, "The number of months");
 
   if (options.today !== undefined && !isDay(options.today)) {
     throw new ValidationError("today must be a day such as 2026-12-24.");
@@ -318,8 +325,17 @@ export function sample(options: SampleOptions = {}): SampleCounts {
     .filter((step) => step.at <= now && !have.has(sampleId(step.deal)))
     .sort((a, b) => a.at - b.at || a.deal - b.deal);
 
+  for (let first = 0; first < due.length; first += BATCH) {
+    writeSteps(due.slice(first, first + BATCH), deals, counts);
+  }
+
+  return counts;
+}
+
+/* Writes a run of steps in one transaction and adds them to the counts. */
+function writeSteps(steps: Step[], deals: NewDeal[], counts: SampleCounts): void {
   db.tx(() => {
-    for (const step of due) {
+    for (const step of steps) {
       const id = sampleId(step.deal);
       const owner = deals[step.deal].ownerUserId ?? null;
       const actor = { userId: owner, at: new Date(step.at) };
@@ -349,6 +365,4 @@ export function sample(options: SampleOptions = {}): SampleCounts {
       counts.changes += 1;
     }
   });
-
-  return counts;
 }

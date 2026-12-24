@@ -110,6 +110,22 @@ test("sample", () => {
     commitChecks();
   });
 
+  test("a request larger than the lists of names still gives every deal a name of its own", () => {
+    setUp();
+
+    // 1,300 steps or so, so the sample is written in more than one transaction.
+    const counts = sample({ deals: 400, months: 30, today: TODAY });
+    const deals = sampleDeals();
+
+    equal(counts.deals, 400);
+    equal(deals.length, 400);
+    equal(new Set(deals.map((deal) => deal.name)).size, 400);
+    assert(deals.some((deal) => deal.name === "Renewal, spring 2"), "a name that came round again has a number");
+    assert(counts.changes > 1000, `${counts.changes} changes`);
+    equal(sample({ deals: 400, months: 30, today: TODAY }).deals, 0);
+    commitChecks();
+  });
+
   test("the same options give the same rows", () => {
     setUp();
     sample({ deals: 60, months: 8, owners: [ADA.id], today: TODAY });

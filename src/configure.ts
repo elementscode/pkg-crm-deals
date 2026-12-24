@@ -22,18 +22,20 @@ export interface DirectoryQuery {
 }
 
 /**
- * Functions the app passes to the package. Every one but `authorize` can be
- * left out, and the package is then a complete pipeline by itself. Each may
+ * Functions the app passes to the package. Every one but `authorize` and
+ * `currentUserId` can be left out, and the package is then a complete
+ * pipeline by itself. Each may
  * return a promise, as a function that reads the app's database does.
  */
 export interface CrmDealsHooks {
   /**
-   * Decides whether the current session may take an action. It returns
+   * Decides whether the signed-in user may take an action. It returns
    * true to allow it. Any other answer refuses: false, nothing, or no
-   * `authorize` passed. It may also throw to refuse, such as an AuthError
-   * that sends a signed-out person to sign in, and that error is thrown on
-   * unchanged. Every page's load function, every `@rpc` function and the
-   * board's live move call it first.
+   * `authorize` passed. It may also throw to refuse, and that error is
+   * thrown on unchanged. Every page's load function, every `@rpc` function
+   * and the board's live move call it first. With nobody signed in, which is
+   * a `currentUserId` that answers null or is not passed, the package
+   * refuses with a ForbiddenError and does not call it.
    *
    * `about.userId` is the current user and `about.ownerUserId` the owner of
    * the deal the request reads or changes, so
@@ -47,7 +49,8 @@ export interface CrmDealsHooks {
 
   /**
    * The id of the current user: who the history names, and who "Mine" is on
-   * the board. Null, or no hook, is nobody.
+   * the board. Null, or no hook, is nobody, and the package refuses every
+   * request of nobody.
    */
   currentUserId?: () => string | null | Promise<string | null>;
 
@@ -112,8 +115,9 @@ export function crmDealsOptions(): Required<CrmDealsOptions> {
  * ownerUserId is the owner of the deal the request is about, or null. scope
  * is DealsScope.One when the request is about one deal, whose owner
  * ownerUserId then is, and DealsScope.Many for every other request. The
- * package decides: no hook, false, nothing or any other answer is a
- * ForbiddenError. An error the hook throws is thrown on unchanged.
+ * package decides: no hook, nobody signed in, false, nothing or any other
+ * answer is a ForbiddenError. An error the hook throws is thrown on
+ * unchanged.
  *
  * The build awaits the call, because the hook may read the app's database.
  *
@@ -139,6 +143,12 @@ export async function authorizeAsync(
   }
 
   const userId = await currentUserAsync();
+
+  // Nobody is signed in. The package has no public action, so it refuses
+  // here and the hook is never asked to decide for nobody.
+  if (userId === null) {
+    throw new ForbiddenError();
+  }
 
   if ((await hooks.authorize(action, { userId, ownerUserId, scope })) !== true) {
     throw new ForbiddenError();
@@ -193,7 +203,9 @@ export function currentUser(): string | null {
 
 /** @server */
 export async function currentUserAsync(): Promise<string | null> {
-  return hooks.currentUserId ? (await hooks.currentUserId()) ?? null : null;
+  const userId = hooks.currentUserId ? await hooks.currentUserId() : null;
+
+  return typeof userId === "string" && userId !== "" ? userId : null;
 }
 
 /**

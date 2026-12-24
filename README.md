@@ -31,16 +31,39 @@ No key has to be set. Configuration lists the one optional key.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as crmDeals from "@elements/crm-deals";
+import { CrmDealsAction } from "@elements/crm-deals/models";
 
 crmDeals.configure({}, {
-  authorize: () => true,
+  authorize: (action) => {
+    switch (action) {
+      case CrmDealsAction.Read:
+      case CrmDealsAction.ManageDeals:
+      case CrmDealsAction.Export:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      case CrmDealsAction.ManagePipelines:
+        auth.requireRoles(["owner"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
+  currentUserId: () => auth.currentUser()?.id ?? null,
 });
 ```
 
-`authorize` is the only hook the pages need. With no other hook a deal has no
-owner, and its company and contact are typed names. The install creates one
-pipeline, Sales, with four stages, and five loss reasons.
+`authorize` and `currentUserId` are the hooks the pages need, and this call
+takes both from `@elements/auth`. Every page and function is for a signed-in
+user: with nobody signed in the package refuses with a `ForbiddenError`
+before it asks `authorize`. With no other hook a deal's company and contact
+are typed names. The install creates one pipeline, Sales, with four stages,
+and five loss reasons.
 
 ### Routes
 
@@ -132,38 +155,53 @@ deal in them, and an empty slot takes no room:
 ### Hooks
 
 An app with users, a company directory and roles passes the hooks that name
-them. In this example a manager does everything and a rep reads and changes
-the deals they own. `isManager`, `listUsers`, `findCompanies` and
-`latestActivity` are the app's own functions.
+them. In this example a person with the `manager` role does everything and
+one with the `staff` role reads and changes the deals they own.
+`listUsers`, `findCompanies` and `latestActivity` are the app's own
+functions.
 
 ```ts setup/packages.ts
-import { session } from "@elements/app";
+import * as auth from "@elements/auth";
 import * as crmDeals from "@elements/crm-deals";
 import { CrmDealsAction } from "@elements/crm-deals/models";
 
 crmDeals.configure({}, {
   authorize: (action, about) => {
-    if (isManager()) {
-      return true;
-    }
+    const user = auth.requireRoles(["staff"]);
+    const manager = user.roles.includes("manager");
 
-    return action !== CrmDealsAction.ManagePipelines && about.ownerUserId === about.userId;
+    switch (action) {
+      case CrmDealsAction.Read:
+      case CrmDealsAction.ManageDeals:
+      case CrmDealsAction.Export:
+        return manager || about.ownerUserId === user.id;
+
+      case CrmDealsAction.ManagePipelines:
+        return manager;
+
+      default:
+        return false;
+    }
   },
-  currentUserId: () => (session.isLoggedIn() ? String(session.userId()) : null),
+  currentUserId: () => auth.currentUser()?.id ?? null,
   users: () => listUsers(),
   companies: (query) => findCompanies(query),
   lastActivity: (dealIds) => latestActivity(dealIds),
 });
 ```
 
-`about.userId` is the current user and `about.ownerUserId` the owner of the
-deal a request reads or changes. For a page of many deals `about.ownerUserId`
-is the owner the app limited the page to, or `null` for everyone's deals. The
-app limits a rep's pages where it calls `load`, and the load function then reads no
-other person's deal and the live connection sends none:
+`about.userId` is the signed-in user, always an id, and `about.ownerUserId`
+the owner of the deal a request reads or changes. For a page of many deals
+`about.ownerUserId` is the owner the app limited the page to, or `null` for
+everyone's deals. The app limits a rep's pages where it calls `load`, and the
+load function then reads no other person's deal and the live connection sends
+none:
 
 ```ts app/pages/deals/board/index.ts
-return new html({ data: load(req, res, isManager() ? {} : { onlyOwner: userId }) });
+const user = auth.requireRoles(["staff"]);
+const limit = user.roles.includes("manager") ? {} : { onlyOwner: user.id };
+
+return new html({ data: load(req, res, limit) });
 ```
 
 The `load` of `board`, `deals` and `deal` takes `{ onlyOwner }`. `board` and
@@ -217,12 +255,13 @@ exports the types, the enums and the functions that also run in the browser.
 
 ## Hooks
 
-The package awaits each hook. Every hook but `authorize` can be left out.
+The package awaits each hook. Every hook but `authorize` and `currentUserId`
+can be left out.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: CrmDealsAction, about: DealsRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, ownerUserId, scope }`. `scope` is `DealsScope.One` for a request about one deal, where a null `ownerUserId` is a deal nobody owns, and `DealsScope.Many` for every other request, where null is everyone's deals. |
-| `currentUserId` | `() => string \| null` | The signed-in person's id: who the history names, and who "Mine" is. |
+| `authorize` | `(action: CrmDealsAction, about: DealsRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. It is asked only about a signed-in user. `about` is `{ userId, ownerUserId, scope }`. `scope` is `DealsScope.One` for a request about one deal, where a null `ownerUserId` is a deal nobody owns, and `DealsScope.Many` for every other request, where null is everyone's deals. |
+| `currentUserId` | `() => string \| null` | The signed-in person's id: who the history names, and who "Mine" is. `null` is nobody, and every page and function then throws a `ForbiddenError`. |
 | `users` | `() => Person[]` | The people a deal can belong to: `{ id, name }`. |
 | `companies` | `(query: DirectoryQuery) => DirectoryEntry[]` | The app's companies as `{ id, name }`. `query.ids` asks for those ids, and `query.search` for at most twenty companies whose name matches what a person typed. |
 | `contacts` | `(query: DirectoryQuery) => DirectoryEntry[]` | The app's contacts, asked the same way. On a search `query.companyId` is the company chosen on the form, or `null`. |

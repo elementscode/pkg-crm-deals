@@ -39,8 +39,8 @@ export enum DealsScope {
  * own deals and a manager everyone's.
  */
 export interface DealsRequest {
-  /** The current user's id from the currentUserId hook, or null. */
-  userId: string | null;
+  /** The signed-in user's id from the currentUserId hook. It is never null. */
+  userId: string;
 
   /**
    * The owner of the deal the request reads or changes, or of the deals a

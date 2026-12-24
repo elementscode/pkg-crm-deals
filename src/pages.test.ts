@@ -243,15 +243,15 @@ test("pages", () => {
     assert(/name=['"]companyName['"]/.test(clean(new New({ data: alone, links: LINKS }).toHtml())), "the company is typed");
   });
 
-  test("the package is a whole pipeline with no hook but authorize", () => {
-    setUp({ currentUserId: undefined, users: undefined, companies: undefined, contacts: undefined });
+  test("the package is a whole pipeline with no hook but authorize and currentUserId", () => {
+    setUp({ users: undefined, companies: undefined, contacts: undefined });
 
     const made = pipeline();
     const added = deal(made.first.id, { name: "Alone deal", ownerUserId: null, companyName: "Corner Bakery", contactName: "Sam Field" });
     const board = boardLoad(request({}, { pipeline: made.pipeline.id }), RESPONSE);
 
     equal(board.users, []);
-    equal(board.currentUserId, null);
+    equal(board.currentUserId, ADA.id);
     equal(board.hasDirectory, false);
     assert(clean(new Board({ data: board, links: { ...LINKS, company: null } }).toHtml()).includes("Corner Bakery"));
 

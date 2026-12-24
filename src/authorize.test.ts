@@ -1,5 +1,6 @@
 import { AuthError, ForbiddenError, NotFoundError, test, assert, equal, throws, db } from "@elements/app";
-import { allowed, configure } from "./configure";
+import { readFileSync, readdirSync } from "#fs";
+import { CrmDealsHooks, allowed, configure } from "./configure";
 import {
   companyChoices,
   contactChoices,
@@ -195,7 +196,118 @@ async function refusesOnly(refused: CrmDealsAction): Promise<void> {
   }
 }
 
+/* The names of the `@rpc` functions in the package's source and of its page
+   folders, read from the files, so a function added later and left out of
+   guarded() fails the test that compares the two. */
+function browserReachable(): string[] {
+  const src = `${process.cwd()}/src`;
+  const names: string[] = [];
+
+  for (const file of readdirSync(src)) {
+    if (!file.endsWith(".ts") || file.endsWith(".test.ts")) {
+      continue;
+    }
+
+    const text = readFileSync(`${src}/${file}`, "utf8");
+
+    for (const found of text.matchAll(/@rpc\b[^/]*\*\/\s*export (?:async )?function (\w+)/g)) {
+      names.push(found[1]);
+    }
+  }
+
+  for (const folder of readdirSync(`${src}/pages`)) {
+    names.push(`${folder} load`);
+  }
+
+  return names.sort();
+}
+
+/* The hooks a signed-out visitor is tried against. The second is the hook
+   this package's README showed before the package refused nobody itself: a
+   visitor who is not a manager, compared with a deal nobody owns. */
+const SIGNED_OUT_HOOKS: Record<string, CrmDealsHooks["authorize"]> = {
+  "a hook that allows everything": () => true,
+  "a hook that compares the owner with the user": (action, about) => {
+    return action !== CrmDealsAction.ManagePipelines && about.ownerUserId === about.userId;
+  },
+};
+
 test("authorize", () => {
+  test("guarded() names every @rpc function and every page of the package", () => {
+    setUp();
+
+    const named = new Set<string>();
+
+    for (const calls of Object.values(guarded(rows()))) {
+      for (const name of Object.keys(calls)) {
+        named.add(name.endsWith(" load") ? name : name.split(" ")[0]);
+      }
+    }
+
+    named.delete("a");
+    equal([...named].sort(), browserReachable());
+  });
+
+  test("signed out, every function refuses before the hook is asked and writes nothing", () => {
+    for (const [hookName, hook] of Object.entries(SIGNED_OUT_HOOKS)) {
+      setUp();
+
+      const made = rows();
+      const nobodys = deal(made.made.first.id, { name: "Nobody's", ownerUserId: null });
+      const before = counts();
+      let asked = 0;
+
+      setUp({
+        currentUserId: () => null,
+
+        authorize: (action, about) => {
+          asked += 1;
+
+          return hook!(action, about);
+        },
+      });
+
+      const calls: Calls = {
+        "createDeal with no owner": () => createDeal({ name: "x", ownerUserId: null }),
+        "updateDeal of a deal nobody owns": () => updateDeal(nobodys.id, { name: "Taken" }),
+        "winDeal of a deal nobody owns": () => winDeal(nobodys.id),
+        "dealOutcome of a deal nobody owns": () => dealOutcome(nobodys.id),
+        "deal load of a deal nobody owns": () => dealLoad(request({ id: nobodys.id }), RESPONSE),
+        "a card of a deal nobody owns": () => openDealsView().update({ ...nobodys, stageId: made.made.second.id, boardRank: 2 }),
+        "a deal added through the board": () => openDealsView().insert({ name: "Sneaked in" }),
+        "a deal deleted through the board": () => openDealsView().delete(nobodys),
+        "a history row added": () => dealChangesView(nobodys.id).insert({ dealId: nobodys.id }),
+      };
+
+      for (const group of Object.values(guarded(made))) {
+        Object.assign(calls, group);
+      }
+
+      for (const [name, call] of Object.entries(calls)) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${hookName}: ${name} threw ${err}`);
+        equal(err.message, new ForbiddenError().message, name);
+      }
+
+      equal(allowed(CrmDealsAction.Read), false, hookName);
+      equal(asked, 0, `${hookName}: the hook is not asked about nobody`);
+      equal(counts(), before, `${hookName}: nothing was written`);
+    }
+  });
+
+  test("a user id that is not a text with characters is nobody", () => {
+    const answers: unknown[] = [undefined, null, "", 0, false];
+
+    for (const answer of answers) {
+      setUp({ currentUserId: (() => answer) as never });
+      assert(throws(() => boardLoad(request(), RESPONSE)) instanceof ForbiddenError, `${String(answer)} is nobody`);
+    }
+
+    configure({}, { authorize: () => true });
+    assert(throws(() => boardLoad(request(), RESPONSE)) instanceof ForbiddenError, "no currentUserId hook is nobody");
+  });
+
   test("a hook that refuses Read refuses every read and nothing else", () => refusesOnly(CrmDealsAction.Read));
 
   test("a hook that refuses ManageDeals refuses every change to a deal and nothing else", () => {

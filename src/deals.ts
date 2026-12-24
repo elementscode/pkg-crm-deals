@@ -202,6 +202,24 @@ export function findDeal(id: string): Deal {
   return db.query<Deal>(selectDeals(sql`d.id = ${id}`)).firstOrThrow("No deal has that id.");
 }
 
+/* The deal a browser named by id, for an action. For an id no deal has,
+   the hook is asked about the action with no one deal, as for everyone's
+   deals. A person it refuses, such as a rep who has only their own deals,
+   gets the ForbiddenError another person's deal gives, so the answer does
+   not say whether the id names a deal. Only a person it allows gets the
+   NotFoundError. The caller then asks the hook about the deal returned. */
+function dealNamed(id: string, action: CrmDealsAction): Deal {
+  const deal = isId(id) ? db.query<Deal>(selectDeals(sql`d.id = ${id}`)).first() : undefined;
+
+  if (!deal) {
+    authorize(action);
+
+    throw new NotFoundError("No deal has that id.");
+  }
+
+  return deal;
+}
+
 /* The deal with an id, with its row locked until the transaction ends, so
    two people who change one deal at once are served one after the other. */
 function lockDeal(id: string): Deal {
@@ -799,7 +817,7 @@ export function recordReopened(id: string, actor: Actor = {}): Deal {
 /* Authorizes a change to one deal: the hook is told who owns it. */
 function authorizeDeal(id: string): void {
   requireUser();
-  authorize(CrmDealsAction.ManageDeals, findDeal(id).ownerUserId, DealsScope.One);
+  authorize(CrmDealsAction.ManageDeals, dealNamed(id, CrmDealsAction.ManageDeals).ownerUserId, DealsScope.One);
 }
 
 /* Authorizes a move of one deal from its stored row: the hook is told who
@@ -809,7 +827,7 @@ function authorizeDeal(id: string): void {
 function authorizeMove(id: string, stageId: string): void {
   requireUser();
 
-  const stored = findDeal(id);
+  const stored = dealNamed(id, CrmDealsAction.ManageDeals);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
 
@@ -866,7 +884,7 @@ export function createDeal(input: NewDeal): Deal {
 export function updateDeal(id: string, changes: DealChanges): Deal {
   requireUser();
 
-  const stored = findDeal(id);
+  const stored = dealNamed(id, CrmDealsAction.ManageDeals);
 
   authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
 
@@ -933,7 +951,7 @@ export function reopenDeal(id: string): Deal {
 export function dealOutcome(id: string): DealStatus {
   requireUser();
 
-  const deal = findDeal(id);
+  const deal = dealNamed(id, CrmDealsAction.Read);
 
   authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);
 

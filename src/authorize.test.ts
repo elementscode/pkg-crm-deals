@@ -731,4 +731,119 @@ test("authorize", () => {
     assert(mine.changes.toArray().every((each) => each.dealId === r.bens.id), "its history is its own");
     equal(dealView(r.adas.id, BEN.id).toArray(), [], "a view of another's deal limited to the rep holds nothing");
   });
+
+  test("a refused person gets one answer for an id that names a row and an id that names none", () => {
+    const r = reps();
+    const won = recordWon(deal(r.made.first.id, { name: "Ada's won", ownerUserId: ADA.id }).id);
+    const limit = { onlyOwner: BEN.id };
+    const card = { stageId: r.made.second.id, boardRank: 4 };
+    const stage = r.other.third.id;
+    const pipelineId = r.other.pipeline.id;
+
+    /* Every function a browser reaches that takes the id of a row, as Ben
+       the rep calls it: the id of a stored row he is refused, the call, the
+       error he gets, and whether a manager is told an unknown id is one. */
+    const named: { name: string; stored: string; answer: string; unknown: boolean; call: (id: string) => unknown }[] = [
+      { name: "deal load", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => dealLoad(request({ id }), RESPONSE) },
+      {
+        name: "deal load limited to the rep",
+        stored: r.adas.id,
+        answer: "NotFoundError",
+        unknown: true,
+        call: (id) => dealLoad(request({ id }), RESPONSE, limit),
+      },
+      { name: "dealOutcome", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => dealOutcome(id) },
+      { name: "updateDeal", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => updateDeal(id, { name: "Taken" }) },
+      { name: "moveDeal", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => moveDeal(id, r.made.second.id) },
+      { name: "winDeal", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => winDeal(id) },
+      { name: "loseDeal", stored: r.adas.id, answer: "ForbiddenError", unknown: true, call: (id) => loseDeal(id, r.why.id) },
+      { name: "reopenDeal", stored: won.id, answer: "ForbiddenError", unknown: true, call: (id) => reopenDeal(id) },
+      {
+        name: "a card dropped on the rep's board",
+        stored: r.adas.id,
+        answer: "ForbiddenError",
+        unknown: true,
+        call: (id) => openDealsView(BEN.id).update({ ...r.adas, ...card, id, ownerUserId: BEN.id }),
+      },
+      {
+        name: "savePipeline",
+        stored: pipelineId,
+        answer: "ForbiddenError",
+        unknown: true,
+        call: (id) => savePipeline({ id, name: unique("Taken") }),
+      },
+      { name: "archivePipeline", stored: pipelineId, answer: "ForbiddenError", unknown: false, call: (id) => archivePipeline(id, true) },
+      { name: "deletePipeline", stored: pipelineId, answer: "ForbiddenError", unknown: false, call: (id) => deletePipeline(id) },
+      {
+        name: "saveStage",
+        stored: stage,
+        answer: "ForbiddenError",
+        unknown: false,
+        call: (id) => saveStage({ id, pipelineId, name: "Taken", winProbability: 1 }),
+      },
+      { name: "moveStage", stored: stage, answer: "ForbiddenError", unknown: false, call: (id) => moveStage(id, "up") },
+      { name: "archiveStage", stored: stage, answer: "ForbiddenError", unknown: false, call: (id) => archiveStage(id, true) },
+      { name: "deleteStage", stored: stage, answer: "ForbiddenError", unknown: false, call: (id) => deleteStage(id) },
+      {
+        name: "saveLossReason",
+        stored: r.why.id,
+        answer: "ForbiddenError",
+        unknown: true,
+        call: (id) => saveLossReason({ id, name: unique("Taken") }),
+      },
+      { name: "moveLossReason", stored: r.why.id, answer: "ForbiddenError", unknown: false, call: (id) => moveLossReason(id, "up") },
+      { name: "archiveLossReason", stored: r.why.id, answer: "ForbiddenError", unknown: false, call: (id) => archiveLossReason(id, true) },
+      { name: "deleteLossReason", stored: r.why.id, answer: "ForbiddenError", unknown: false, call: (id) => deleteLossReason(id) },
+    ];
+
+    // The table names every @rpc function and page that takes a row's id,
+    // so one added later and left out fails here.
+    const reached = new Set([
+      "board load",
+      "companyChoices",
+      "contactChoices",
+      "createDeal",
+      "dealNames",
+      "deals load",
+      "exportDeals",
+      "new load",
+      "pipelines load",
+    ]);
+
+    for (const each of named) {
+      if (!each.name.startsWith("a card")) {
+        reached.add(each.name.startsWith("deal load") ? "deal load" : each.name);
+      }
+    }
+
+    equal([...reached].sort(), browserReachable());
+
+    /* What an answer tells a caller: the error's class, status and text. */
+    const answer = (call: () => unknown): unknown[] => {
+      const err = throws(call) as (Error & { status?: number }) | null;
+
+      return [err?.constructor.name, err?.status, err?.message];
+    };
+
+    const before = counts();
+
+    for (const each of named) {
+      const stored = answer(() => each.call(each.stored));
+
+      equal(stored[0], each.answer, `${each.name}, an id that names a row`);
+      equal(answer(() => each.call(NO_ID)), stored, `${each.name}, an id that names no row`);
+      equal(answer(() => each.call("not an id")), stored, `${each.name}, a text that is no id`);
+    }
+
+    equal(counts(), before, "nothing was written");
+
+    // A manager is told the id names no row.
+    setUp();
+
+    for (const each of named.filter((one) => one.unknown)) {
+      const err = throws(() => each.call(NO_ID));
+
+      assert(err instanceof NotFoundError, `${each.name} threw ${err}`);
+    }
+  });
 });

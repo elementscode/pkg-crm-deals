@@ -205,8 +205,17 @@ function lockDeal(id: string): Deal {
     throw new NotFoundError("No deal has that id.");
   }
 
-  return db.query<Deal>(selectDeals(sql`d.id = ${id}`, sql`for update of d`))
-    .firstOrThrow("No deal has that id.");
+  // The lock is taken on the deal's row alone and the deal is read after
+  // it. A lock taken in a query that also joins the stage finds no row when
+  // the other person's write changed the stage while this one waited.
+  db.query`
+    select d.id
+    from crmDeals.deals d
+    where d.id = ${id}
+    for update
+  `.firstOrThrow("No deal has that id.");
+
+  return findDeal(id);
 }
 
 /* Text a person typed as a pattern that matches it anywhere in a column. */

@@ -174,7 +174,7 @@ export function openDealFacts(): OpenDealFact[] {
       d.createdAt::date::text as createdOn
     from crmDeals.deals d
     join crmDeals.stages s on s.id = d.stageId
-    where d.status = ${DealStatus.Open}::crmDeals.dealStatus
+    where d.status = ${DealStatus.Open}
     order by
       d.expectedCloseOn nulls last,
       d.id

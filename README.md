@@ -328,12 +328,12 @@ is stored. A deal's pipeline is its stage's pipeline, and its age, its time
 in a stage and the days it took to close are computed from `createdAt`,
 `closedOn` and `dealChanges`.
 
-## Enums
+## Values
 
-| Postgres type | TypeScript enum | Values |
+| Column | TypeScript enum | Values |
 |---|---|---|
-| `crmDeals.dealStatus` | `DealStatus` | `open`, `won`, `lost` |
-| `crmDeals.dealSource` | `DealSource` | `website`, `referral`, `outbound`, `event`, `partner`, `advertising`, `other` |
+| `deals.status`, `dealChanges.fromStatus`, `dealChanges.toStatus` | `DealStatus` | `open`, `won`, `lost` |
+| `deals.source` | `DealSource` | `website`, `referral`, `outbound`, `event`, `partner`, `advertising`, `other` |
 
 `DealChangeKind` (`created`, `updated`, `moved`, `won`, `lost`, `reopened`)
 is the `kind` of a `DealEvent`. It is not stored.

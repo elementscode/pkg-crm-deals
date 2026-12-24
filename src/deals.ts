@@ -68,7 +68,7 @@ function liveDealsSelect(partition: Partial<Deal>): Sql {
   }
 
   if (partition.status) {
-    filters.push(sql`d.status = ${partition.status}::crmDeals.dealStatus`);
+    filters.push(sql`d.status = ${partition.status}`);
   }
 
   if (partition.ownerUserId) {
@@ -231,7 +231,7 @@ function containing(text: string): string {
 function closeDay(): Sql {
   return sql`
     case
-      when d.status = ${DealStatus.Open}::crmDeals.dealStatus then d.expectedCloseOn
+      when d.status = ${DealStatus.Open} then d.expectedCloseOn
       else d.closedOn
     end
   `;
@@ -242,7 +242,7 @@ function dealFilter(filter: DealFilter): Sql {
   const filters: Sql[] = [sql`true`];
 
   if (filter.status !== undefined) {
-    filters.push(sql`d.status = ${filter.status}::crmDeals.dealStatus`);
+    filters.push(sql`d.status = ${filter.status}`);
   }
 
   if (filter.pipelineId !== undefined) {
@@ -263,7 +263,7 @@ function dealFilter(filter: DealFilter): Sql {
 
   if (filter.closeMonth === "overdue") {
     filters.push(sql`
-      d.status = ${DealStatus.Open}::crmDeals.dealStatus
+      d.status = ${DealStatus.Open}
       and d.expectedCloseOn < ${localDay(new Date())}::date
     `);
   }
@@ -521,9 +521,9 @@ function writeChange(before: Deal | null, after: Deal, actor: Actor): void {
       coalesce(${actor.at ?? null}::timestamptz, clock_timestamp()),
       ${actor.userId ?? null}::uuid,
       ${before?.stageId ?? null}::uuid,
-      ${before?.status ?? null}::crmDeals.dealStatus,
+      ${before?.status ?? null}::text,
       ${after.stageId},
-      ${after.status}::crmDeals.dealStatus
+      ${after.status}
     )
   `;
 }
@@ -586,7 +586,7 @@ export function addDeal(input: NewDeal, actor: Actor, id: string | null): Deal {
         ${companyName}::text,
         ${contactId}::uuid,
         ${contactName}::text,
-        ${source}::crmDeals.dealSource
+        ${source}::text
       )
       returning id
     `.firstOrThrow();
@@ -646,7 +646,7 @@ export function recordDealChanges(id: string, changes: DealChanges, actor: Actor
         companyName = ${companyName}::text,
         contactId = ${contactId}::uuid,
         contactName = ${contactName}::text,
-        source = ${source}::crmDeals.dealSource
+        source = ${source}::text
       where id = ${before.id}
     `;
 
@@ -739,7 +739,7 @@ function setStatus(
     db.query`
       update crmDeals.deals
       set
-        status = ${status}::crmDeals.dealStatus,
+        status = ${status},
         closedOn = ${status === DealStatus.Open ? null : localDay(actor.at ?? new Date())}::date,
         lossReasonId = ${loss?.reasonId ?? null}::uuid,
         lossNote = ${loss?.note ?? null}::text

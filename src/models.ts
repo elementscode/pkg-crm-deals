@@ -31,8 +31,10 @@ export interface DealsRequest {
 }
 
 /**
- * Whether a deal is being worked or how it ended. The values are the labels
- * of the Postgres type crmDeals.dealStatus.
+ * Whether a deal is being worked or how it ended. The values are the ones
+ * the check constraints dealsStatusCheck, dealChangesFromStatusCheck and
+ * dealChangesToStatusCheck allow in crmDeals.deals.status and in fromStatus
+ * and toStatus of crmDeals.dealChanges, and a test compares the lists.
  */
 export enum DealStatus {
   Open = "open",
@@ -44,8 +46,9 @@ export enum DealStatus {
 export const DEAL_STATUSES: DealStatus[] = [DealStatus.Open, DealStatus.Won, DealStatus.Lost];
 
 /**
- * Where a deal came from. The values are the labels of the Postgres type
- * crmDeals.dealSource.
+ * Where a deal came from. The values are the ones the check constraint
+ * dealsSourceCheck allows in crmDeals.deals.source, and a test compares the
+ * two lists.
  */
 export enum DealSource {
   Website = "website",

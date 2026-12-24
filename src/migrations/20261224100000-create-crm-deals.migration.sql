@@ -18,33 +18,6 @@
 
 create schema if not exists crmDeals;
 
--- open is being worked. won and lost are closed, and have the day in
--- closedOn.
-do $$
-begin
-  create type crmDeals.dealStatus as enum ('open', 'won', 'lost');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- Where a deal came from.
-do $$
-begin
-  create type crmDeals.dealSource as enum (
-    'website',
-    'referral',
-    'outbound',
-    'event',
-    'partner',
-    'advertising',
-    'other'
-  );
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function crmDeals.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -156,7 +129,12 @@ create table if not exists crmDeals.deals (
 
   -- The day the deal is expected to be won. Null is no day yet.
   expectedCloseOn date,
-  status crmDeals.dealStatus not null default 'open',
+
+  -- open is being worked. won and lost are closed, and have the day in
+  -- closedOn. The list is the values of DealStatus in src/models.ts.
+  status text not null default 'open' constraint dealsStatusCheck check (
+    status in ('open', 'won', 'lost')
+  ),
 
   -- A stage with deals cannot be deleted.
   stageId uuid not null references crmDeals.stages (id) on delete restrict,
@@ -186,7 +164,12 @@ create table if not exists crmDeals.deals (
   -- The contact's name as a person typed it, for an app that connects no
   -- contact directory. An id or a typed name, never both.
   contactName text,
-  source crmDeals.dealSource,
+
+  -- Where a deal came from. Null is not known. The list is the values of
+  -- DealSource in src/models.ts.
+  source text constraint dealsSourceCheck check (
+    source in ('website', 'referral', 'outbound', 'event', 'partner', 'advertising', 'other')
+  ),
 
   -- Why the deal was lost, and what the seller wrote about it.
   lossReasonId uuid references crmDeals.lossReasons (id) on delete restrict,
@@ -256,11 +239,15 @@ create table if not exists crmDeals.dealChanges (
   -- The stage and status before the change. Both are null on the first row
   -- of a deal, which records that it was created.
   fromStageId uuid references crmDeals.stages (id) on delete restrict,
-  fromStatus crmDeals.dealStatus,
+  fromStatus text constraint dealChangesFromStatusCheck check (
+    fromStatus in ('open', 'won', 'lost')
+  ),
 
   -- The stage and status after the change.
   toStageId uuid not null references crmDeals.stages (id) on delete restrict,
-  toStatus crmDeals.dealStatus not null,
+  toStatus text not null constraint dealChangesToStatusCheck check (
+    toStatus in ('open', 'won', 'lost')
+  ),
 
   constraint dealChangesFrom check ((fromStageId is null) = (fromStatus is null)),
 

@@ -379,7 +379,7 @@ function listStagesWhere(where: Sql): StageWithCounts[] {
         from crmDeals.deals d
         where
           d.stageId = s.id
-          and d.status = ${DealStatus.Open}::crmDeals.dealStatus
+          and d.status = ${DealStatus.Open}
       )::int as openDeals,
       (
         select count(*)

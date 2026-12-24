@@ -221,7 +221,7 @@ The package awaits each hook. Every hook but `authorize` can be left out.
 
 | Hook | Type | What the app supplies |
 |---|---|---|
-| `authorize` | `(action: CrmDealsAction, about: DealsRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, ownerUserId }`. |
+| `authorize` | `(action: CrmDealsAction, about: DealsRequest) => boolean \| Promise<boolean>` | `true` to allow the action. Any other answer, and no hook, is a `ForbiddenError`. An error the hook throws is thrown on unchanged. `about` is `{ userId, ownerUserId, scope }`. `scope` is `DealsScope.One` for a request about one deal, where a null `ownerUserId` is a deal nobody owns, and `DealsScope.Many` for every other request, where null is everyone's deals. |
 | `currentUserId` | `() => string \| null` | The signed-in person's id: who the history names, and who "Mine" is. |
 | `users` | `() => Person[]` | The people a deal can belong to: `{ id, name }`. |
 | `companies` | `(query: DirectoryQuery) => DirectoryEntry[]` | The app's companies as `{ id, name }`. `query.ids` asks for those ids, and `query.search` for at most twenty companies whose name matches what a person typed. |

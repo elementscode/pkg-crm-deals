@@ -13,6 +13,7 @@ import {
   DealSort,
   DealSource,
   DealStatus,
+  DealsScope,
   DirectoryEntry,
   DirectoryNames,
   NewDeal,
@@ -797,7 +798,7 @@ export function recordReopened(id: string, actor: Actor = {}): Deal {
 
 /* Authorizes a change to one deal: the hook is told who owns it. */
 function authorizeDeal(id: string): void {
-  authorize(CrmDealsAction.ManageDeals, findDeal(id).ownerUserId);
+  authorize(CrmDealsAction.ManageDeals, findDeal(id).ownerUserId, DealsScope.One);
 }
 
 /* Authorizes a move of one deal from its stored row: the hook is told who
@@ -807,7 +808,7 @@ function authorizeDeal(id: string): void {
 function authorizeMove(id: string, stageId: string): void {
   const stored = findDeal(id);
 
-  authorize(CrmDealsAction.ManageDeals, stored.ownerUserId);
+  authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
 
   if (!isId(stageId)) {
     return;
@@ -847,7 +848,7 @@ export function createDeal(input: NewDeal): Deal {
   const me = currentUser();
   const ownerUserId = input.ownerUserId === undefined ? me : optionalId(input.ownerUserId, "A deal's owner");
 
-  authorize(CrmDealsAction.ManageDeals, ownerUserId);
+  authorize(CrmDealsAction.ManageDeals, ownerUserId, DealsScope.One);
   checkOwnerOffered(ownerUserId);
 
   return recordDeal({ ...input, ownerUserId }, { userId: me });
@@ -862,10 +863,10 @@ export function createDeal(input: NewDeal): Deal {
 export function updateDeal(id: string, changes: DealChanges): Deal {
   const stored = findDeal(id);
 
-  authorize(CrmDealsAction.ManageDeals, stored.ownerUserId);
+  authorize(CrmDealsAction.ManageDeals, stored.ownerUserId, DealsScope.One);
 
   if (changes.ownerUserId !== undefined && (changes.ownerUserId || null) !== stored.ownerUserId) {
-    authorize(CrmDealsAction.ManageDeals, optionalId(changes.ownerUserId, "A deal's owner"));
+    authorize(CrmDealsAction.ManageDeals, optionalId(changes.ownerUserId, "A deal's owner"), DealsScope.One);
     checkOwnerOffered(changes.ownerUserId);
   }
 
@@ -927,7 +928,7 @@ export function reopenDeal(id: string): Deal {
 export function dealOutcome(id: string): DealStatus {
   const deal = findDeal(id);
 
-  authorize(CrmDealsAction.Read, deal.ownerUserId);
+  authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);
 
   return deal.status;
 }

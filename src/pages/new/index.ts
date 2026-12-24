@@ -1,7 +1,7 @@
 import { Request, Response } from "@elements/app";
 import { isId } from "../../checks";
 import { authorize, companies, contacts, currentUser, hasCompanies, hasContacts, people } from "../../configure";
-import { CrmDealsAction, DirectoryNames, Person, Pipeline, Stage } from "../../models";
+import { CrmDealsAction, DealsScope, DirectoryNames, Person, Pipeline, Stage } from "../../models";
 import { listPipelines, listStages } from "../../pipelines";
 
 /**
@@ -66,7 +66,7 @@ function nameOf(entries: { id: string; name: string }[]): Record<string, string>
 export default function load(req: Request, res: Response): NewData {
   const me = currentUser();
 
-  authorize(CrmDealsAction.ManageDeals, me);
+  authorize(CrmDealsAction.ManageDeals, me, DealsScope.One);
 
   const query = req.query ?? {};
   const pipelines = listPipelines().filter((pipeline) => pipeline.archivedAt === null);

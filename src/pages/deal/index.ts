@@ -13,6 +13,7 @@ import {
   CrmDealsAction,
   Deal,
   DealChange,
+  DealsScope,
   DirectoryNames,
   LossReason,
   Person,
@@ -107,7 +108,7 @@ export default function load(req: Request, res: Response, options: DealOptions =
     findDeal("");
   }
 
-  authorize(CrmDealsAction.Read, deal.ownerUserId);
+  authorize(CrmDealsAction.Read, deal.ownerUserId, DealsScope.One);
 
   return {
     title: deal.name,
@@ -123,6 +124,6 @@ export default function load(req: Request, res: Response, options: DealOptions =
     names: directoryNames([deal]),
     hasCompanies: hasCompanies(),
     hasContacts: hasContacts(),
-    canManage: allowed(CrmDealsAction.ManageDeals, deal.ownerUserId),
+    canManage: allowed(CrmDealsAction.ManageDeals, deal.ownerUserId, DealsScope.One),
   };
 }

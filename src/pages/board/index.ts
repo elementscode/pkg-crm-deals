@@ -6,6 +6,7 @@ import {
   CardBadge,
   CrmDealsAction,
   Deal,
+  DealsScope,
   DirectoryNames,
   LossReason,
   Person,
@@ -135,14 +136,15 @@ function idleDaysOf(deals: Deal[], today: string): Record<string, number> | null
   return days;
 }
 
-/* Whether the person may change the deals of each owner on the board. */
+/* Whether the person may change a deal of each owner on the board. Each
+   answer is about one card, so "" is a deal nobody owns. */
 function managesOf(deals: Deal[], me: string | null): Record<string, boolean> {
-  const manages: Record<string, boolean> = { "": allowed(CrmDealsAction.ManageDeals, null) };
+  const manages: Record<string, boolean> = { "": allowed(CrmDealsAction.ManageDeals, null, DealsScope.One) };
   const owners = deals.map((deal) => deal.ownerUserId).concat(me);
 
   for (const owner of owners) {
     if (owner !== null && manages[owner] === undefined) {
-      manages[owner] = allowed(CrmDealsAction.ManageDeals, owner);
+      manages[owner] = allowed(CrmDealsAction.ManageDeals, owner, DealsScope.One);
     }
   }
 

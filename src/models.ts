@@ -14,6 +14,26 @@ export enum CrmDealsAction {
 }
 
 /**
+ * How many deals a request is about. The authorize hook reads it to tell
+ * the two meanings of a null `ownerUserId` apart.
+ */
+export enum DealsScope {
+  /**
+   * One deal: a deal that is read or changed, or the deal a person is about
+   * to add. `ownerUserId` is that deal's owner, and null is a deal with no
+   * owner.
+   */
+  One = "one",
+
+  /**
+   * No one deal: a board, a table or an export of many deals, the names of
+   * the app's directory, or the pipelines. `ownerUserId` is the owner the
+   * deals are limited to, and null is everyone's deals.
+   */
+  Many = "many",
+}
+
+/**
  * What the authorize hook is told with the action: who is asking and whose
  * deals the request reads or changes, so an app can let a rep manage their
  * own deals and a manager everyone's.
@@ -24,10 +44,13 @@ export interface DealsRequest {
 
   /**
    * The owner of the deal the request reads or changes, or of the deals a
-   * page is limited to. null is a request about no one person's deals: a
-   * page of everyone's deals, a deal with no owner, or the pipelines.
+   * page is limited to. What null means depends on `scope`: a deal with no
+   * owner for `DealsScope.One`, and everyone's deals for `DealsScope.Many`.
    */
   ownerUserId: string | null;
+
+  /** Whether the request is about one deal or about many. */
+  scope: DealsScope;
 }
 
 /**

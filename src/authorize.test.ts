@@ -19,7 +19,7 @@ import {
   winDeal,
 } from "./deals";
 import { dealsQuery, exportDeals } from "./listing";
-import { CrmDealsAction, DealStatus, DealsRequest } from "./models";
+import { CrmDealsAction, DealStatus, DealsRequest, DealsScope } from "./models";
 import boardLoad from "./pages/board";
 import dealLoad from "./pages/deal";
 import dealsLoad from "./pages/deals";
@@ -293,11 +293,11 @@ test("authorize", () => {
 
     asked.length = 0;
     moveDeal(bens.id, made.second.id);
-    equal(asked, [[CrmDealsAction.ManageDeals, { userId: ADA.id, ownerUserId: BEN.id }]]);
+    equal(asked, [[CrmDealsAction.ManageDeals, { userId: ADA.id, ownerUserId: BEN.id, scope: DealsScope.One }]]);
 
     asked.length = 0;
     winDeal(nobodys.id);
-    equal(asked, [[CrmDealsAction.ManageDeals, { userId: ADA.id, ownerUserId: null }]]);
+    equal(asked, [[CrmDealsAction.ManageDeals, { userId: ADA.id, ownerUserId: null, scope: DealsScope.One }]]);
 
     asked.length = 0;
     createDeal({ name: "Mine", stageId: made.first.id });
@@ -310,7 +310,8 @@ test("authorize", () => {
 
     asked.length = 0;
     dealLoad(request({ id: nobodys.id }), RESPONSE);
-    equal(asked[0], [CrmDealsAction.Read, { userId: ADA.id, ownerUserId: null }]);
+    equal(asked[0], [CrmDealsAction.Read, { userId: ADA.id, ownerUserId: null, scope: DealsScope.Many }], "the page is limited to no owner");
+    equal(asked[1], [CrmDealsAction.Read, { userId: ADA.id, ownerUserId: null, scope: DealsScope.One }], "the deal has no owner");
 
     asked.length = 0;
     boardLoad(request(), RESPONSE, { onlyOwner: BEN.id });
@@ -322,6 +323,54 @@ test("authorize", () => {
     // The table also asks whether to draw its export button.
     equal(limited.map((each) => each[0]), [CrmDealsAction.Read, CrmDealsAction.Read, CrmDealsAction.Export, CrmDealsAction.Export]);
     equal(limited.map((each) => each[1].ownerUserId), [BEN.id, BEN.id, BEN.id, BEN.id]);
+    equal(limited.map((each) => each[1].scope), [DealsScope.Many, DealsScope.Many, DealsScope.Many, DealsScope.Many]);
+  });
+
+  test("a rep who asks for everyone's deals is told apart from a rep who asks about a deal nobody owns", () => {
+    const asked: [CrmDealsAction, DealsRequest][] = [];
+
+    // A hook that lets a rep act on their own deals and on a deal nobody
+    // owns, and lets only the manager, Ada, see everyone's.
+    setUp({
+      currentUserId: () => BEN.id,
+
+      authorize: (action, about) => {
+        asked.push([action, about]);
+
+        if (about.userId === ADA.id || about.ownerUserId === about.userId) {
+          return true;
+        }
+
+        return about.scope === DealsScope.One && about.ownerUserId === null;
+      },
+    });
+
+    const made = pipeline();
+    const nobodys = deal(made.first.id, { ownerUserId: null });
+
+    asked.length = 0;
+    equal(dealOutcome(nobodys.id), DealStatus.Open);
+    equal(winDeal(nobodys.id).status, DealStatus.Won);
+
+    equal(asked, [
+      [CrmDealsAction.Read, { userId: BEN.id, ownerUserId: null, scope: DealsScope.One }],
+      [CrmDealsAction.ManageDeals, { userId: BEN.id, ownerUserId: null, scope: DealsScope.One }],
+    ]);
+
+    asked.length = 0;
+    assert(throws(() => exportDeals(dealsQuery({}))) instanceof ForbiddenError, "an export of everyone's deals");
+    assert(throws(() => boardLoad(request(), RESPONSE)) instanceof ForbiddenError, "the board of everyone's deals");
+    assert(throws(() => dealsLoad(request(), RESPONSE)) instanceof ForbiddenError, "the table of everyone's deals");
+
+    equal(asked, [
+      [CrmDealsAction.Export, { userId: BEN.id, ownerUserId: null, scope: DealsScope.Many }],
+      [CrmDealsAction.Read, { userId: BEN.id, ownerUserId: null, scope: DealsScope.Many }],
+      [CrmDealsAction.Read, { userId: BEN.id, ownerUserId: null, scope: DealsScope.Many }],
+    ]);
+
+    // The same rep reads the pages and the export limited to their own deals.
+    boardLoad(request(), RESPONSE, { onlyOwner: BEN.id });
+    exportDeals(dealsQuery({ owner: BEN.id }));
   });
 
   test("a rep manages their own deals and a manager everyone's", () => {

@@ -1,5 +1,5 @@
 import { ForbiddenError } from "@elements/app";
-import { CrmDealsAction, DealEvent, DealsRequest, DirectoryEntry, Person } from "./models";
+import { CrmDealsAction, DealEvent, DealsRequest, DealsScope, DirectoryEntry, Person } from "./models";
 
 /**
  * Plain values from the app's config.jsoc, passed as `config.crmDeals`.
@@ -39,7 +39,9 @@ export interface CrmDealsHooks {
    * the deal the request reads or changes, so
    * `about.ownerUserId === about.userId` is "their own deal". On a page of
    * many deals `about.ownerUserId` is the owner the app's page limited the
-   * page to, or null for everyone's deals.
+   * page to, or null for everyone's deals. `about.scope` says which of the
+   * two a request is: `DealsScope.One` for one deal, where a null owner is a
+   * deal nobody owns, and `DealsScope.Many` for every other request.
    */
   authorize?: (action: CrmDealsAction, about: DealsRequest) => boolean | Promise<boolean>;
 
@@ -107,7 +109,9 @@ export function crmDealsOptions(): Required<CrmDealsOptions> {
 
 /**
  * Throws unless the app's `authorize` hook returns true for the action.
- * ownerUserId is the owner of the deal the request is about, or null. The
+ * ownerUserId is the owner of the deal the request is about, or null. scope
+ * is DealsScope.One when the request is about one deal, whose owner
+ * ownerUserId then is, and DealsScope.Many for every other request. The
  * package decides: no hook, false, nothing or any other answer is a
  * ForbiddenError. An error the hook throws is thrown on unchanged.
  *
@@ -116,19 +120,27 @@ export function crmDealsOptions(): Required<CrmDealsOptions> {
  * @server
  * @redirect to=authorizeAsync
  */
-export function authorize(action: CrmDealsAction, ownerUserId: string | null = null): void {
+export function authorize(
+  action: CrmDealsAction,
+  ownerUserId: string | null = null,
+  scope: DealsScope = DealsScope.Many,
+): void {
   throw new Error("@elements/crm-deals: authorize() is called through authorizeAsync().");
 }
 
 /** @server */
-export async function authorizeAsync(action: CrmDealsAction, ownerUserId: string | null = null): Promise<void> {
+export async function authorizeAsync(
+  action: CrmDealsAction,
+  ownerUserId: string | null = null,
+  scope: DealsScope = DealsScope.Many,
+): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError();
   }
 
   const userId = await currentUserAsync();
 
-  if ((await hooks.authorize(action, { userId, ownerUserId })) !== true) {
+  if ((await hooks.authorize(action, { userId, ownerUserId, scope })) !== true) {
     throw new ForbiddenError();
   }
 }
@@ -142,14 +154,22 @@ export async function authorizeAsync(action: CrmDealsAction, ownerUserId: string
  * @server
  * @redirect to=allowedAsync
  */
-export function allowed(action: CrmDealsAction, ownerUserId: string | null = null): boolean {
+export function allowed(
+  action: CrmDealsAction,
+  ownerUserId: string | null = null,
+  scope: DealsScope = DealsScope.Many,
+): boolean {
   throw new Error("@elements/crm-deals: allowed() is called through allowedAsync().");
 }
 
 /** @server */
-export async function allowedAsync(action: CrmDealsAction, ownerUserId: string | null = null): Promise<boolean> {
+export async function allowedAsync(
+  action: CrmDealsAction,
+  ownerUserId: string | null = null,
+  scope: DealsScope = DealsScope.Many,
+): Promise<boolean> {
   try {
-    await authorizeAsync(action, ownerUserId);
+    await authorizeAsync(action, ownerUserId, scope);
 
     return true;
   } catch (err) {

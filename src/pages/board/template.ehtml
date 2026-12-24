@@ -497,7 +497,7 @@ function ownerChoices(data: BoardData): Choice[] {
 }
 
 function closeChoices(data: BoardData): Choice[] {
-  return [{ value: "", label: "Any month" }, { value: "overdue", label: "Past close day" }].concat(
+  return [{ value: "", label: "Any close month" }, { value: "overdue", label: "Past close day" }].concat(
     closeMonths(data.today).map((month) => ({ value: month, label: formatMonth(month) })),
   );
 }

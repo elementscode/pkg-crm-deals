@@ -205,6 +205,7 @@ seed, a job or a hook.
 | `dealHistory(dealId): DealChange[]` | Each change of a deal's stage or status, the earliest first: `{ changedAt, changedByUserId, fromStageId, fromStatus, toStageId, toStatus }`. |
 | `openDealFacts(): OpenDealFact[]` | Every open deal, each as its `amountCents`, `expectedCloseOn`, `ownerUserId`, `stageId`, `stageName`, `winProbability` (0 to 100), `source` and `createdOn`. |
 | `closedDealFacts(fromOn, toOn): ClosedDealFact[]` | The deals won or lost in a range of days, with `status`, `amountCents`, `createdOn`, `closedOn`, `lossReasonName` and `stages`: each stage the deal was in as `{ stageId, stageName, enteredAt, leftAt }`. |
+| `stageSpells(dealIds): Record<string, StageSpell[]>` | Each stage every one of the deals was in, by deal id, in the same form, read in one query. |
 | `exportDeals(query): string` | `@rpc`. The deals a table query shows as the text of a CSV file. |
 | `listPipelines()`, `listStages(pipelineId?)`, `listLossReasons()` | The managed lists in order, archived rows last. A stage has `openDeals` and `deals`, and a loss reason `deals`. |
 | `recordPipeline(name)`, `recordStage({ pipelineId, name, winProbability })`, `recordLossReason(name)` | Add a row at the end of a list, with no access check. |
@@ -249,8 +250,10 @@ In a space narrower than 40rem the board shows one stage at a time under a
 row of stage buttons. A column draws 50 cards and a button that shows more.
 
 `deals` reads `status`, `stage`, `owner`, `close`, `q`, `sort` (`name`,
-`amount`, `close`, `created` or `stage`), `dir` (`asc` or `desc`) and
-`page`. `deal` throws a `NotFoundError` for an unknown `req.params.id`. `new`
+`amount`, `close`, `created`, `stage` or `age`), `dir` (`asc` or `desc`) and
+`page`. A month of `close` keeps the won and lost deals that closed in it
+and the open deals expected to close in it, on the board, the table and the
+export, so a month's won total equals `closedDealFacts`. `deal` throws a `NotFoundError` for an unknown `req.params.id`. `new`
 reads `stage`, `company` and `contact`, ids that fill the form in.
 
 ## Live Data
@@ -275,34 +278,12 @@ another owner is removed from the page.
 
 A card draws a count the app gives it, between the deal's name and the menu
 button: `BoardData.cardBadges` holds a `CardBadge` (`{ count, label }`) by
-deal id, and a count of 0 draws nothing. The app's template sets it with
-`withCardBadges` from `@elements/crm-deals/models` in a private attribute
-and passes that attribute to `<Board>`. The board calls the app's function
-each time it draws a count, so a function that reads live rows changes a
-card's count with no reload:
-
-```ehtml app/pages/deals/board/template.ehtml
-function unreadBadges(unread: LiveView<Follower>): Record<string, CardBadge> {
-  const badges: Record<string, CardBadge> = {};
-
-  for (const row of unread) {
-    if (row.subjectKind === "deal" && row.unread > 0) {
-      badges[row.subjectId] = { count: row.unread, label: `${row.unread} unread messages` };
-    }
-  }
-
-  return badges;
-}
-
-<html lang="en" (
-  data: BoardData,
-  unread: LiveView<Follower>,
-  private board: BoardData = withCardBadges(data, () => unreadBadges(unread)),
-)>
-  ...
-  <Board data={board} links={...} />
-</html>
-```
+deal id, and a count of 0 draws nothing. The app's template declares
+`private board: BoardData = withCardBadges(data, () => badges(unread))`,
+with `withCardBadges` from `@elements/crm-deals/models` and a function of
+its own that returns the counts by deal id, and passes `board` to `<Board>`
+as `data`. The board calls that function each time it draws a count, so a
+function that reads live rows changes a card's count with no reload.
 
 ## Configuration
 

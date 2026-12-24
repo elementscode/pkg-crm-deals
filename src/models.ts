@@ -315,12 +315,16 @@ export interface ClosedDealFact {
   stages: StageSpell[];
 }
 
-/** How the deals table is ordered. */
-export type DealSort = "name" | "amount" | "close" | "created" | "stage";
+/**
+ * How the deals table is ordered. "close" is by the close day closeDayOf
+ * gives, and "age" by the days the Age column shows.
+ */
+export type DealSort = "name" | "amount" | "close" | "created" | "stage" | "age";
 
 /**
- * What narrows a list of deals. closeMonth is "2026-12", or "overdue" for
- * open deals whose expected close day is before today. search matches a
+ * What narrows a list of deals. closeMonth is "2026-12" for the deals whose
+ * close day (closeDayOf) is in that month, or "overdue" for open deals
+ * whose expected close day is before today. search matches a
  * deal's name and its typed company name. ownerUserId null keeps the deals
  * with no owner.
  */
@@ -592,9 +596,20 @@ export function isPastClose(deal: Deal, today: string): boolean {
 }
 
 /**
+ * A deal's close day: the day a won or lost deal closed, and the day an
+ * open deal is expected to close, or null when an open deal has none. The
+ * close month filter of the board, the table and the export, the table's
+ * Close day column and its order all read this one day.
+ */
+export function closeDayOf(deal: Deal): string | null {
+  return deal.status === DealStatus.Open ? deal.expectedCloseOn : deal.closedOn;
+}
+
+/**
  * Whether a deal passes a close month filter: "" is every deal, "overdue"
- * the open deals past their close day, and "2026-12" the deals expected to
- * close in that month.
+ * the open deals past their close day, and "2026-12" the deals whose close
+ * day is in that month: a won or lost deal that closed in it, and an open
+ * deal expected to close in it.
  */
 export function inCloseMonth(deal: Deal, closeMonth: string, today: string): boolean {
   if (closeMonth === "") {
@@ -605,7 +620,7 @@ export function inCloseMonth(deal: Deal, closeMonth: string, today: string): boo
     return isPastClose(deal, today);
   }
 
-  return deal.expectedCloseOn !== null && deal.expectedCloseOn.slice(0, 7) === closeMonth;
+  return closeDayOf(deal)?.slice(0, 7) === closeMonth;
 }
 
 /**

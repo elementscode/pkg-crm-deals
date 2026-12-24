@@ -36,7 +36,11 @@ export interface DealsQuery {
   dir: "asc" | "desc";
 }
 
-const SORTS: DealSort[] = ["name", "amount", "close", "created", "stage"];
+const SORTS: DealSort[] = ["name", "amount", "close", "created", "stage", "age"];
+
+/* The orders that start with the largest first: the newest deal, the
+   largest amount, the oldest age. */
+const USUALLY_DESCENDING: DealSort[] = ["created", "amount", "age"];
 
 /**
  * The filters and the order a query string asks for. Anything that is not
@@ -55,7 +59,7 @@ export function dealsQuery(query: Record<string, unknown>): DealsQuery {
     close: query.close === "overdue" || isMonth(query.close) ? String(query.close) : "",
     q: typeof query.q === "string" ? query.q.trim().slice(0, 100) : "",
     sort,
-    dir: query.dir === "asc" || query.dir === "desc" ? query.dir : sort === "created" || sort === "amount" ? "desc" : "asc",
+    dir: query.dir === "asc" || query.dir === "desc" ? query.dir : USUALLY_DESCENDING.includes(sort) ? "desc" : "asc",
   };
 }
 
@@ -248,6 +252,20 @@ export function closedDealFacts(fromOn: string, toOn: string): ClosedDealFact[] 
       d.id
   `.all();
 
+  const stages = stageSpells(deals.map((deal) => deal.id));
+
+  return deals.map((deal) => ({ ...deal, stages: stages[deal.id] ?? [] }));
+}
+
+/**
+ * Every stage each of the deals was in, in order, with the instants it
+ * entered and left, by deal id, read in one query for all of them. A deal
+ * that is not found has no entry. An app calls it for the deals of a page,
+ * so it runs no query for each deal.
+ *
+ * @server
+ */
+export function stageSpells(dealIds: string[]): Record<string, StageSpell[]> {
   const changes = db.query<SpellRow>`
     select
       c.dealId,
@@ -257,7 +275,7 @@ export function closedDealFacts(fromOn: string, toOn: string): ClosedDealFact[] 
       c.toStatus
     from crmDeals.dealChanges c
     join crmDeals.stages s on s.id = c.toStageId
-    where c.dealId = any(${deals.map((deal) => deal.id)}::uuid[])
+    where c.dealId = any(${dealIds.filter(isId)}::uuid[])
     order by
       c.dealId,
       c.changedAt,
@@ -267,8 +285,17 @@ export function closedDealFacts(fromOn: string, toOn: string): ClosedDealFact[] 
   const byDeal = new Map<string, SpellRow[]>();
 
   for (const change of changes) {
-    byDeal.set(change.dealId, [...(byDeal.get(change.dealId) ?? []), change]);
+    const rows = byDeal.get(change.dealId) ?? [];
+
+    rows.push(change);
+    byDeal.set(change.dealId, rows);
   }
 
-  return deals.map((deal) => ({ ...deal, stages: spells(byDeal.get(deal.id) ?? []) }));
+  const found: Record<string, StageSpell[]> = {};
+
+  for (const [dealId, rows] of byDeal) {
+    found[dealId] = spells(rows);
+  }
+
+  return found;
 }

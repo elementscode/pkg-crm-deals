@@ -3,6 +3,7 @@ import {
   createDeal,
   dealHistory,
   findDeal,
+  listDeals,
   listDealsPage,
   loseDeal,
   moveDeal,
@@ -16,8 +17,18 @@ import {
   updateDeal,
   winDeal,
 } from "./deals";
-import { closedDealFacts, dealsQuery, exportDeals, filterOf, openDealFacts } from "./listing";
-import { DealChangeKind, DealEvent, DealSource, DealStatus, changeText, localDay, rankBetween } from "./models";
+import { closedDealFacts, dealsQuery, exportDeals, filterOf, openDealFacts, stageSpells } from "./listing";
+import {
+  DealChangeKind,
+  DealEvent,
+  DealSource,
+  DealStatus,
+  changeText,
+  closeDayOf,
+  inCloseMonth,
+  localDay,
+  rankBetween,
+} from "./models";
 import { ADA, BEN, HARBOR, MIRA, NO_ID, commitChecks, deal, pipeline, reason, setUp } from "./test-data";
 
 test("deals", () => {
@@ -356,6 +367,90 @@ test("deals", () => {
     equal(report?.stages[0].leftAt?.getTime(), moved.getTime());
     equal(report?.stages[1].leftAt?.getTime(), closed.getTime());
     equal(closedDealFacts("2020-01-01", "2020-01-02").length, 0);
+  });
+
+  test("a month of the table holds the deals that closed in it, and its won total is the report's", () => {
+    setUp();
+
+    const made = pipeline();
+    const why = reason();
+    const october = new Date("2026-10-14T15:00:00Z");
+    const november = new Date("2026-11-09T15:00:00Z");
+    const start = { at: new Date("2026-09-01T15:00:00Z") };
+
+    // Won in October, each expected in another month.
+    const early = recordDeal({ name: "Won early", amountCents: 250000, stageId: made.first.id, expectedCloseOn: "2026-11-20" }, start);
+    const late = recordDeal({ name: "Won late", amountCents: 40000, stageId: made.first.id, expectedCloseOn: "2026-09-05" }, start);
+
+    // Expected in October, and won in November, lost in October, or open.
+    const next = recordDeal({ name: "Won next", amountCents: 900000, stageId: made.first.id, expectedCloseOn: "2026-10-30" }, start);
+    const lost = recordDeal({ name: "Lost", amountCents: 70000, stageId: made.first.id, expectedCloseOn: "2026-10-30" }, start);
+    const open = recordDeal({ name: "Open", amountCents: 3000, stageId: made.first.id, expectedCloseOn: "2026-10-30" }, start);
+
+    recordWon(early.id, { at: october });
+    recordWon(late.id, { at: october });
+    recordWon(next.id, { at: november });
+    recordLost(lost.id, why.id, null, { at: october });
+
+    const month = localDay(october).slice(0, 7);
+    const inMonth = { pipelineId: made.pipeline.id, closeMonth: month };
+    const table = listDeals(inMonth, "name", false);
+
+    equal(table.map((row) => row.name), ["Lost", "Open", "Won early", "Won late"]);
+    equal(table.filter((row) => !inCloseMonth(row, month, "2026-12-24")), [], "the board's filter keeps the same deals");
+    assert(!inCloseMonth(findDeal(next.id), month, "2026-12-24"), "a deal won in another month is not in the one it was expected in");
+
+    const won = listDeals({ ...inMonth, status: DealStatus.Won }, "name", false);
+    const facts = closedDealFacts(`${month}-01`, `${month}-31`)
+      .filter((fact) => fact.pipelineId === made.pipeline.id && fact.status === DealStatus.Won);
+
+    equal(won.reduce((sum, row) => sum + row.amountCents, 0), 290000);
+    equal(won.reduce((sum, row) => sum + row.amountCents, 0), facts.reduce((sum, fact) => sum + fact.amountCents, 0));
+    equal(won.map((row) => row.id).sort(), facts.map((fact) => fact.id).sort());
+
+    const csv = exportDeals({ ...dealsQuery({ close: month, status: "won", sort: "name" }) });
+
+    assert(csv.includes("Won early") && csv.includes("Won late"), "the export holds the deals won in the month");
+    assert(!csv.includes("Won next"), "and not the one won in the next");
+
+    // The close order is by the same day: the day won, then the day expected.
+    const byClose = listDeals({ pipelineId: made.pipeline.id }, "close", false).map((row) => row.name);
+
+    equal(byClose.indexOf("Won next") > byClose.indexOf("Open"), true, "won Nov 9 comes after expected Oct 30");
+    equal(closeDayOf(findDeal(next.id)), localDay(november));
+    equal(closeDayOf(findDeal(open.id)), "2026-10-30");
+  });
+
+  test("the stages of many deals are read at once, and the age order is the days the column shows", () => {
+    setUp();
+
+    const made = pipeline();
+    const created = new Date("2026-10-01T15:00:00Z");
+    const moved = new Date("2026-10-11T15:00:00Z");
+    const closed = new Date("2026-10-13T15:00:00Z");
+    const quick = recordDeal({ name: "Quick", stageId: made.first.id }, { at: created });
+    const slow = recordDeal({ name: "Slow", stageId: made.second.id }, { at: moved });
+    const fresh = deal(made.first.id, { name: "Fresh" });
+
+    recordMove(quick.id, made.third.id, { at: moved });
+    recordWon(quick.id, { at: closed });
+
+    const spells = stageSpells([quick.id, slow.id, NO_ID, "not an id"]);
+
+    equal(Object.keys(spells).sort(), [quick.id, slow.id].sort());
+    equal(spells[quick.id].map((spell) => spell.stageName), ["First", "Third"]);
+    equal(spells[quick.id][0].leftAt?.getTime(), moved.getTime());
+    equal(spells[quick.id][1].leftAt?.getTime(), closed.getTime());
+    equal(spells[slow.id].map((spell) => [spell.stageName, spell.leftAt]), [["Second", null]]);
+    equal(stageSpells([]), {});
+
+    // Quick took 12 days to close, Slow has been open since October 11, and
+    // Fresh was added today.
+    const oldest = listDeals({ pipelineId: made.pipeline.id }, "age", true).map((row) => row.id);
+
+    equal(oldest, [slow.id, quick.id, fresh.id]);
+    equal(listDeals({ pipelineId: made.pipeline.id }, "age", false).map((row) => row.id), [fresh.id, quick.id, slow.id]);
+    equal(dealsQuery({ sort: "age" }).dir, "desc");
   });
 
   test("a place between two cards", () => {

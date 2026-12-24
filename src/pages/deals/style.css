@@ -30,9 +30,10 @@
     min-width: 9rem;
   }
 
-  /* A long company name ends in an ellipsis, and its title says it whole. */
+  /* A company's name takes the width it needs. Only a name longer than
+     this ends in an ellipsis, and its title says it whole. */
   .crm-deals-deals-company {
-    max-width: 10rem;
+    max-width: 18rem;
     overflow: hidden;
     text-overflow: ellipsis;
   }

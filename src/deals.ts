@@ -223,6 +223,17 @@ function containing(text: string): string {
   return `%${text.replace(/[\\%_]/g, (found) => `\\${found}`)}%`;
 }
 
+/* A deal's close day as closeDayOf gives it: the day a won or lost deal
+   closed, and the day an open deal is expected to close. */
+function closeDay(): Sql {
+  return sql`
+    case
+      when d.status = ${DealStatus.Open}::crmDeals.dealStatus then d.expectedCloseOn
+      else d.closedOn
+    end
+  `;
+}
+
 /* The where clause of a deal filter. */
 function dealFilter(filter: DealFilter): Sql {
   const filters: Sql[] = [sql`true`];
@@ -255,7 +266,7 @@ function dealFilter(filter: DealFilter): Sql {
   }
 
   if (isMonth(filter.closeMonth)) {
-    filters.push(sql`to_char(d.expectedCloseOn, 'YYYY-MM') = ${filter.closeMonth}`);
+    filters.push(sql`to_char(${closeDay()}, 'YYYY-MM') = ${filter.closeMonth}`);
   }
 
   const search = (filter.search ?? "").trim();
@@ -287,7 +298,17 @@ function dealOrder(sort: DealSort, descending: boolean): Sql {
   }
 
   if (sort === "close") {
-    return sql`order by d.expectedCloseOn ${way} nulls last, d.id`;
+    return sql`order by ${closeDay()} ${way} nulls last, d.id`;
+  }
+
+  // The days the Age column shows: from the day a deal was created to the
+  // day it closed, or to today while it is open.
+  if (sort === "age") {
+    return sql`
+      order by
+        greatest(coalesce(d.closedOn, ${localDay(new Date())}::date) - d.createdAt::date, 0) ${way},
+        d.id
+    `;
   }
 
   if (sort === "stage") {

@@ -16,6 +16,7 @@ import {
   Deal,
   DealSort,
   DealStatus,
+  closeDayOf,
   closeMonths,
   companyLabel,
   daysBetween,
@@ -73,7 +74,7 @@ function dealsHref(query: DealsQuery, page: number = 1): string {
 /* The address that orders the table by a column: its usual way first, and
    the other way when the table is already in that order. */
 function sortHref(query: DealsQuery, sort: DealSort): string {
-  const usual = sort === "amount" || sort === "created" ? "desc" : "asc";
+  const usual = sort === "amount" || sort === "created" || sort === "age" ? "desc" : "asc";
   const other = usual === "asc" ? "desc" : "asc";
 
   return dealsHref({ ...query, sort, dir: query.sort === sort && query.dir === usual ? other : usual });
@@ -131,7 +132,7 @@ function ownerChoices(data: DealsData): Choice[] {
 }
 
 function closeChoices(data: DealsData): Choice[] {
-  return [{ value: "", label: "Any month" }, { value: "overdue", label: "Past close day" }].concat(
+  return [{ value: "", label: "Any close month" }, { value: "overdue", label: "Past close day" }].concat(
     closeMonths(data.today).map((month) => ({ value: month, label: formatMonth(month) })),
   );
 }
@@ -280,11 +281,15 @@ function download(data: DealsData, exporting: Exporting): void {
                 <a class="crm-deals-deals-sort" href={sortHref(data.query, "amount")}>Amount</a>
               </TableHead>
               <TableHead aria-sort={ariaSort(data.query, "close")}>
-                <a class="crm-deals-deals-sort" href={sortHref(data.query, "close")}>Expected close</a>
+                <a
+                  class="crm-deals-deals-sort"
+                  href={sortHref(data.query, "close")}
+                  title="The day a won or lost deal closed, and the day an open deal is expected to close."
+                >Close day</a>
               </TableHead>
               <TableHead>Owner</TableHead>
-              <TableHead align="end" aria-sort={ariaSort(data.query, "created")}>
-                <a class="crm-deals-deals-sort" href={sortHref(data.query, "created")}>Age</a>
+              <TableHead align="end" aria-sort={ariaSort(data.query, "age")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "age")}>Age</a>
               </TableHead>
             </tr>
           </thead>
@@ -311,7 +316,7 @@ function download(data: DealsData, exporting: Exporting): void {
               </TableCell>
               <TableCell align="end">{formatCents(deal.amountCents, data.currency)}</TableCell>
               <TableCell class={isPastClose(deal, data.today) ? "crm-deals-deals-late" : ""}>
-                {deal.expectedCloseOn === null ? "" : formatDate(deal.expectedCloseOn)}
+                {closeDayOf(deal) === null ? "" : formatDate(closeDayOf(deal) ?? "")}
               </TableCell>
               <TableCell>{personName(data.users, deal.ownerUserId)}</TableCell>
               <TableCell align="end">{age(data, deal)}</TableCell>

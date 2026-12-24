@@ -86,7 +86,7 @@ export interface DealsLinks {
  * Loads the deals table. The query narrows and orders it: `status` is
  * `open`, `won` or `lost`, `stage` a stage's id, `owner` a person's id or
  * `none`, `close` a month such as `2026-12` or `overdue`, `q` a search,
- * `sort` one of `name`, `amount`, `close`, `created` and `stage` with `dir`
+ * `sort` one of `name`, `amount`, `close`, `created`, `stage` and `age` with `dir`
  * `asc` or `desc`, and `page` the page. An app's page passes `options` to
  * limit the table to one owner. The authorize hook is told that owner. It
  * has a route's signature, so an app's route passes its own req and res.

@@ -79,9 +79,12 @@ function liveDealsSelect(partition: Partial<Deal>): Sql {
 }
 
 /* What the board sends when a card is dropped: the deal with the stage and
-   the place it was dropped at. Only those two are read from it. */
+   the place it was dropped at. Only the id and those two are read from it.
+   Its owner, pipeline, status and every other field are the browser's word,
+   so who may move the deal and which stages it may go to are decided from
+   the stored row. */
 function moveLive(item: Deal): Deal {
-  authorizeDeal(item.id);
+  authorizeMove(item.id, item.stageId);
 
   if (typeof item.boardRank !== "number" || !Number.isFinite(item.boardRank)) {
     throw new ValidationError("A card's place on the board is a number.");
@@ -797,6 +800,30 @@ function authorizeDeal(id: string): void {
   authorize(CrmDealsAction.ManageDeals, findDeal(id).ownerUserId);
 }
 
+/* Authorizes a move of one deal from its stored row: the hook is told who
+   owns it, and the stage is one of the pipeline the deal is in. A person
+   moves a deal along its own pipeline. A stage no row has is left to
+   recordMove, which says so. */
+function authorizeMove(id: string, stageId: string): void {
+  const stored = findDeal(id);
+
+  authorize(CrmDealsAction.ManageDeals, stored.ownerUserId);
+
+  if (!isId(stageId)) {
+    return;
+  }
+
+  const stage = db.query<{ pipelineId: string }>`
+    select s.pipelineId
+    from crmDeals.stages s
+    where s.id = ${stageId}
+  `.first();
+
+  if (stage && stage.pipelineId !== stored.pipelineId) {
+    throw new ForbiddenError();
+  }
+}
+
 /* Refuses an owner the app's users hook does not offer. */
 function checkOwnerOffered(ownerUserId: string | null | undefined): void {
   if (ownerUserId === null || ownerUserId === undefined || ownerUserId === "") {
@@ -846,12 +873,13 @@ export function updateDeal(id: string, changes: DealChanges): Deal {
 }
 
 /**
- * Moves an open deal to a stage, to the top of its column.
+ * Moves an open deal to a stage of the pipeline it is in, to the top of
+ * the stage's column. A stage of another pipeline is a ForbiddenError.
  *
  * @rpc
  */
 export function moveDeal(id: string, stageId: string): Deal {
-  authorizeDeal(id);
+  authorizeMove(id, stageId);
 
   return recordMove(id, stageId, { userId: currentUser() });
 }

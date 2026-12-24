@@ -198,7 +198,7 @@ seed, a job or a hook.
 |---|---|
 | `createDeal(input: NewDeal): Deal` | `@rpc`. Adds an open deal. A `NewDeal` is `{ name: "Fleet contract" }` with the optional `amountCents`, `expectedCloseOn`, `stageId`, `ownerUserId`, `companyId` or `companyName`, `contactId` or `contactName`, and `source`. With no `stageId` the deal starts in the first stage, and with no `ownerUserId` it is the current user's. |
 | `updateDeal(id, changes: DealChanges): Deal` | `@rpc`. Changes any of a deal's fields but its stage and status. A field left out keeps its value. |
-| `moveDeal(id, stageId): Deal` | `@rpc`. Moves an open deal to a stage. |
+| `moveDeal(id, stageId): Deal` | `@rpc`. Moves an open deal to a stage of the pipeline it is in. |
 | `winDeal(id): Deal`, `loseDeal(id, lossReasonId, note?): Deal`, `reopenDeal(id): Deal` | `@rpc`. Mark an open deal won or lost, and open a closed deal again. |
 | `recordDeal(input, actor?)`, `recordDealChanges(id, changes, actor?)`, `recordMove(id, stageId, actor?, boardRank?)`, `recordWon(id, actor?)`, `recordLost(id, lossReasonId, note?, actor?)`, `recordReopened(id, actor?)` | The same writes with no access check. `actor` is `{ userId?, at? }`: who the history names, and an instant that backdates the write for a seed. |
 | `findDeal(id): Deal` | One deal, or a `NotFoundError`. |

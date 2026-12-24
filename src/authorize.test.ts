@@ -1,11 +1,15 @@
-import { AuthError, ForbiddenError, test, assert, equal, throws, db } from "@elements/app";
+import { AuthError, ForbiddenError, NotFoundError, test, assert, equal, throws, db } from "@elements/app";
 import { allowed, configure } from "./configure";
 import {
   companyChoices,
   contactChoices,
   createDeal,
+  dealChangesView,
+  dealHistory,
   dealNames,
   dealOutcome,
+  dealView,
+  findDeal,
   loseDeal,
   moveDeal,
   openDealsView,
@@ -76,6 +80,33 @@ function counts(): unknown {
       (select max(updatedAt) from crmDeals.lossReasons) as reasonChangedAt,
       (select max(updatedAt) from crmDeals.deals) as dealChangedAt
   `.firstOrThrow();
+}
+
+/* A manager, Ada, and a rep, Ben, who is signed in, with the hook an app
+   passes for them: Ada may do anything and Ben only what is about his own
+   deals. Each has an open deal in the first stage of one pipeline, and
+   there is a second pipeline. */
+function reps() {
+  setUp({
+    currentUserId: () => BEN.id,
+    authorize: (action, about) => about.userId === ADA.id || about.ownerUserId === about.userId,
+  });
+
+  const made = pipeline();
+
+  return {
+    made,
+    other: pipeline(),
+    why: reason(),
+    adas: deal(made.first.id, { name: "Ada's", ownerUserId: ADA.id }),
+    bens: deal(made.first.id, { name: "Ben's", ownerUserId: BEN.id }),
+  };
+}
+
+/* A deal's row and its history as they are stored. updatedAt is in the
+   row, so a write that set a field to the value it had is seen too. */
+function stored(dealId: string): unknown {
+  return [findDeal(dealId), dealHistory(dealId)];
 }
 
 /* Every function a browser can reach, under the action it passes to the
@@ -366,5 +397,172 @@ test("authorize", () => {
     me = ADA.id;
     assert(throws(() => openDealsView().insert({ name: "Sneaked in" })) instanceof ForbiddenError, "nothing is added through a view");
     assert(throws(() => openDealsView().delete(bens)) instanceof ForbiddenError, "and nothing is deleted");
+  });
+
+  test("a card a rep's browser forges as their own does not move another person's deal", () => {
+    const r = reps();
+    const before = stored(r.adas.id);
+
+    // Ada's deal, sent with Ben's id as its owner so it passes for a row of Ben's view.
+    const forged = { ...r.adas, ownerUserId: BEN.id, stageId: r.made.second.id, boardRank: 4 };
+    const err = throws(() => openDealsView(BEN.id).update(forged));
+
+    assert(err instanceof ForbiddenError, `the stored owner decides: ${err}`);
+    equal(err.message, new ForbiddenError().message);
+    equal(stored(r.adas.id), before, "stage, place, status, owner and history are as they were");
+
+    const byId = throws(() => dealView(r.adas.id, BEN.id).update(forged));
+
+    assert(byId instanceof ForbiddenError, `the view of one deal is the same: ${byId}`);
+    equal(stored(r.adas.id), before);
+  });
+
+  test("a card dropped through a view changes the stage and the place and nothing else it carries", () => {
+    const r = reps();
+    const before = findDeal(r.bens.id);
+
+    const moved = openDealsView(BEN.id).update({
+      ...r.bens,
+      stageId: r.made.second.id,
+      boardRank: 7,
+      amountCents: 1,
+      name: "Renamed",
+      lossNote: "Written by the card",
+      pipelineId: r.other.pipeline.id,
+    });
+
+    const after = findDeal(r.bens.id);
+
+    equal(moved.stageId, r.made.second.id);
+    equal([after.stageId, after.boardRank], [r.made.second.id, 7]);
+    equal(
+      [after.amountCents, after.name, after.status, after.lossNote, after.ownerUserId, after.pipelineId],
+      [before.amountCents, before.name, before.status, before.lossNote, before.ownerUserId, before.pipelineId],
+    );
+
+    // A deal a rep hands to the manager through the card stays the rep's.
+    const kept = stored(r.bens.id);
+    const handed = throws(() => openDealsView(BEN.id).update({ ...after, ownerUserId: ADA.id, stageId: r.made.third.id, boardRank: 1 }));
+
+    if (handed instanceof Error) {
+      equal(stored(r.bens.id), kept, "a card refused for its owner writes nothing");
+    }
+
+    equal(findDeal(r.bens.id).ownerUserId, BEN.id, "the owner is not written through a card");
+  });
+
+  test("a card or a move into a stage of another pipeline is refused", () => {
+    const r = reps();
+    const before = stored(r.bens.id);
+    const card = throws(() => openDealsView(BEN.id).update({ ...r.bens, stageId: r.other.first.id, boardRank: 2 }));
+
+    assert(card instanceof ForbiddenError, `a card: ${card}`);
+    equal(card.message, new ForbiddenError().message);
+    equal(stored(r.bens.id), before);
+
+    // The pipeline the card names is the browser's word, so it changes nothing.
+    const named = throws(() => {
+      return openDealsView(BEN.id).update({ ...r.bens, pipelineId: r.other.pipeline.id, stageId: r.other.first.id, boardRank: 2 });
+    });
+
+    assert(named instanceof ForbiddenError, `a card that names the other pipeline: ${named}`);
+    assert(throws(() => moveDeal(r.bens.id, r.other.first.id)) instanceof ForbiddenError, "moveDeal");
+    equal(stored(r.bens.id), before);
+    equal(moveDeal(r.bens.id, r.made.third.id).stageId, r.made.third.id, "a stage of its own pipeline is allowed");
+  });
+
+  test("nothing is added to or deleted from the deals through a rep's view", () => {
+    const r = reps();
+    const before = [stored(r.adas.id), stored(r.bens.id), counts()];
+    const added = throws(() => openDealsView(BEN.id).insert({ name: "Sneaked in", stageId: r.made.first.id, ownerUserId: BEN.id }));
+    const deleted = throws(() => openDealsView(BEN.id).delete({ ...r.adas, ownerUserId: BEN.id }));
+    const own = throws(() => openDealsView(BEN.id).delete(r.bens));
+
+    assert(added instanceof ForbiddenError, `insert: ${added}`);
+    assert(deleted instanceof ForbiddenError, `delete of another's deal: ${deleted}`);
+    assert(own instanceof ForbiddenError, `delete of their own: ${own}`);
+    equal(added.message, new ForbiddenError().message);
+    equal([stored(r.adas.id), stored(r.bens.id), counts()], before);
+  });
+
+  test("nothing is written to a deal's history through its view", () => {
+    const r = reps();
+    const row = dealHistory(r.adas.id)[0];
+    const before = [stored(r.adas.id), stored(r.bens.id), counts()];
+    const mine = dealChangesView(r.bens.id);
+
+    // Ada's row of history, sent as a row of Ben's deal so it passes for one of the view.
+    const forged = { ...row, dealId: r.bens.id, toStageId: r.made.third.id };
+    const added = throws(() => mine.insert({ ...forged, id: undefined }));
+    const changed = throws(() => mine.update(forged));
+    const deleted = throws(() => mine.delete(forged));
+    const own = throws(() => mine.delete(dealHistory(r.bens.id)[0]));
+
+    assert(added instanceof ForbiddenError, `insert: ${added}`);
+    assert(changed instanceof ForbiddenError, `update: ${changed}`);
+    assert(deleted instanceof ForbiddenError, `delete: ${deleted}`);
+    assert(own instanceof ForbiddenError, `delete of their own deal's row: ${own}`);
+    equal(changed.message, new ForbiddenError().message);
+    equal([stored(r.adas.id), stored(r.bens.id), counts()], before);
+  });
+
+  test("a rep's update, win, loss, reopening and move of another person's deal write nothing", () => {
+    const r = reps();
+    const won = recordWon(deal(r.made.first.id, { name: "Ada's won", ownerUserId: ADA.id }).id);
+    const before = [stored(r.adas.id), stored(won.id)];
+
+    const calls: Calls = {
+      updateDeal: () => updateDeal(r.adas.id, { amountCents: 1, name: "Taken" }),
+      "updateDeal that takes the deal": () => updateDeal(r.adas.id, { ownerUserId: BEN.id }),
+      winDeal: () => winDeal(r.adas.id),
+      loseDeal: () => loseDeal(r.adas.id, r.why.id),
+      moveDeal: () => moveDeal(r.adas.id, r.made.second.id),
+      reopenDeal: () => reopenDeal(won.id),
+    };
+
+    for (const [name, call] of Object.entries(calls)) {
+      const err = throws(call);
+
+      assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      equal(err.message, new ForbiddenError().message, name);
+    }
+
+    equal([stored(r.adas.id), stored(won.id)], before);
+  });
+
+  test("a rep's table, export and deal page never hold another person's deal", () => {
+    const r = reps();
+    const limit = { onlyOwner: BEN.id };
+
+    const queries: Record<string, string>[] = [{ q: "Ada's" }, { stage: r.made.first.id }, { owner: ADA.id }, { owner: "none" }, { status: "open" }];
+
+    for (const query of queries) {
+      const table = dealsLoad(request({}, query), RESPONSE, limit);
+
+      assert(!table.deals.some((each) => each.id === r.adas.id), `the table with ${JSON.stringify(query)}`);
+      assert(table.deals.every((each) => each.ownerUserId === BEN.id));
+    }
+
+    equal(dealsLoad(request({}, { q: "Ada's" }), RESPONSE, limit).total, 0);
+
+    const file = exportDeals(dealsQuery({ owner: BEN.id }));
+
+    assert(file.includes("Ben's") && !file.includes("Ada's"), "an export of the rep's deals");
+    assert(!exportDeals({ ...dealsQuery({ q: "Ada's" }), owner: BEN.id }).includes("Ada's"), "a search does not widen it");
+    assert(throws(() => exportDeals(dealsQuery({ owner: ADA.id }))) instanceof ForbiddenError, "an export of another person's");
+    assert(throws(() => exportDeals(dealsQuery({ owner: "none" }))) instanceof ForbiddenError, "and of nobody's");
+    assert(throws(() => exportDeals(dealsQuery({ q: "Ada's" }))) instanceof ForbiddenError, "and of everyone's");
+
+    const page = throws(() => dealLoad(request({ id: r.adas.id }), RESPONSE, limit));
+
+    assert(page instanceof NotFoundError, `the page of another's deal is not found: ${page}`);
+    assert(throws(() => dealLoad(request({ id: r.adas.id }), RESPONSE)) instanceof ForbiddenError, "and is refused with no limit");
+    assert(throws(() => dealOutcome(r.adas.id)) instanceof ForbiddenError);
+
+    const mine = dealLoad(request({ id: r.bens.id }), RESPONSE, limit);
+
+    equal(mine.deals.toArray().map((each) => each.id), [r.bens.id]);
+    assert(mine.changes.toArray().every((each) => each.dealId === r.bens.id), "its history is its own");
+    equal(dealView(r.adas.id, BEN.id).toArray(), [], "a view of another's deal limited to the rep holds nothing");
   });
 });

@@ -3,7 +3,7 @@ import { dealHistory, listDeals } from "./deals";
 import { closedDealFacts, openDealFacts } from "./listing";
 import { Deal, DealChangeKind, DealEvent, DealStatus } from "./models";
 import { listStages } from "./pipelines";
-import { sample } from "./sample";
+import { sample, sampleInBatches } from "./sample";
 import { ADA, BEN, HARBOR, MIRA, NORTHWIND, commitChecks, setUp } from "./test-data";
 
 const TODAY = "2026-12-24";
@@ -113,17 +113,39 @@ test("sample", () => {
   test("a request larger than the lists of names still gives every deal a name of its own", () => {
     setUp();
 
-    // 1,300 steps or so, so the sample is written in more than one transaction.
-    const counts = sample({ deals: 400, months: 30, today: TODAY });
+    // The lists give 120 names, so the last ten deals take a name again.
+    const counts = sample({ deals: 130, months: 3, today: TODAY });
     const deals = sampleDeals();
 
-    equal(counts.deals, 400);
-    equal(deals.length, 400);
-    equal(new Set(deals.map((deal) => deal.name)).size, 400);
-    assert(deals.some((deal) => deal.name === "Renewal, spring 2"), "a name that came round again has a number");
-    assert(counts.changes > 1000, `${counts.changes} changes`);
-    equal(sample({ deals: 400, months: 30, today: TODAY }).deals, 0);
+    equal(counts.deals, 130);
+    equal(deals.length, 130);
+    equal(new Set(deals.map((deal) => deal.name)).size, 130);
+    assert(deals.some((deal) => deal.name === "Fleet contract 2"), "a name that came round again has a number");
+    equal(sample({ deals: 130, months: 3, today: TODAY }).deals, 0);
     commitChecks();
+  });
+
+  test("a sample larger than one transaction's steps is written in several, and is the same sample", () => {
+    setUp();
+
+    // 20 steps to a transaction, so these deals take several.
+    const counts = sampleInBatches({ deals: 30, today: TODAY }, 20);
+    const first = fingerprint();
+    const changes = sampleDeals().reduce((sum, deal) => sum + dealHistory(deal.id).length, 0);
+
+    equal(counts.deals, 30);
+    assert(counts.changes > 60, `${counts.changes} changes are more than three transactions of 20`);
+    equal(changes, counts.changes, "every step of every transaction was written");
+    commitChecks();
+    equal(sampleInBatches({ deals: 30, today: TODAY }, 20).deals, 0);
+
+    db.query`
+      delete from crmDeals.deals
+      where id::text like '5a3b1e5a-dea1-%'
+    `;
+
+    sample({ deals: 30, today: TODAY });
+    equal(fingerprint(), first, "one transaction writes the same rows");
   });
 
   test("the same options give the same rows", () => {

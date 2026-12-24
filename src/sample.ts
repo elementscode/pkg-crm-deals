@@ -225,6 +225,17 @@ function dealOf(n: number, options: SampleOptions, closeOn: string): NewDeal {
  * @server
  */
 export function sample(options: SampleOptions = {}): SampleCounts {
+  return sampleInBatches(options, BATCH);
+}
+
+/**
+ * Writes the sample data as sample does, with at most `batch` steps in one
+ * transaction. Only sample and the package's tests call it: a test gives a
+ * low number, so a small sample is written in several transactions.
+ *
+ * @server
+ */
+export function sampleInBatches(options: SampleOptions, batch: number): SampleCounts {
   if (isDeployMachine()) {
     throw new ForbiddenError();
   }
@@ -325,8 +336,8 @@ export function sample(options: SampleOptions = {}): SampleCounts {
     .filter((step) => step.at <= now && !have.has(sampleId(step.deal)))
     .sort((a, b) => a.at - b.at || a.deal - b.deal);
 
-  for (let first = 0; first < due.length; first += BATCH) {
-    writeSteps(due.slice(first, first + BATCH), deals, counts);
+  for (let first = 0; first < due.length; first += batch) {
+    writeSteps(due.slice(first, first + batch), deals, counts);
   }
 
   return counts;

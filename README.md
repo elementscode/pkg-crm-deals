@@ -171,16 +171,16 @@ is how an app makes "Mine" the first view.
 
 ### Sample Data
 
-`sample()` writes a year of believable deals through the package's own
-functions, so a new app's pages are not empty. Run this program once with
-`elements run sample.ts`. A second run adds nothing.
+`elements run app/scripts/sample.ts` runs this file, and `crmDeals.sample()`
+writes 120 deals of the past twelve months in development only:
 
-```ts sample.ts
-import "./setup";
+```ts app/scripts/sample.ts
+import "../../setup";
 import * as crmDeals from "@elements/crm-deals";
 
 async function main(): Promise<void> {
-  console.log(await crmDeals.sample());
+  console.log(crmDeals.sample());
+  process.exit(0);
 }
 
 main();

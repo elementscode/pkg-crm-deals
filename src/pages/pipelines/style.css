@@ -2,9 +2,11 @@
 
 @layer templates {
   /* The lists are as wide as a line of text reads well, not as wide as the
-     window. */
+     window, in the middle of the page. */
   .crm-deals-pipelines {
+    width: 100%;
     max-width: 52rem;
+    margin-inline: auto;
     min-width: 0;
   }
 

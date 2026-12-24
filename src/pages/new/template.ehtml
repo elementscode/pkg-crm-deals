@@ -15,7 +15,7 @@ function opened(links: NewLinks, deal: Deal): void {
  * returns. links is where the app routes a deal's page and the board.
  */
 <New (data: NewData, links: NewLinks)>
-  <div class="stack is-md">
+  <div class="stack is-md w-full max-w-lg mx-auto">
     <PageHeader label="Sales" title={data.title} backHref={links.board} backText="Deals" />
 
     <DealForm

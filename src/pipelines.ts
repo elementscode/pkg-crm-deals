@@ -126,17 +126,26 @@ export function pipelineSettings(): PipelineSettings {
   };
 }
 
-/* Says a name is taken when the database refused it for that. */
-function nameTaken<T>(write: () => T, what: string): T {
-  try {
-    return write();
-  } catch (err) {
-    if (String((err as Error).message).includes("_name")) {
-      throw new ValidationError(`Another ${what} has that name.`);
-    }
+/* Refuses a name another row of the same list has, whatever its capitals.
+   rows is the list as a from clause that names it `t`, and exceptId the row
+   being renamed. The database holds the same rule with a unique index. */
+function refuseTaken(rows: Sql, name: string, exceptId: string | null, what: string): void {
+  const taken = db.query<{ id: string }>`
+    select t.id
+    from ${rows}
+    where
+      lower(t.name) = lower(${name})
+      and t.id is distinct from ${exceptId}::uuid
+    limit 1
+  `;
 
-    throw err;
+  if (!taken.empty()) {
+    throw new ValidationError(`Another ${what} has that name.`);
   }
+}
+
+function stagesOf(pipelineId: string): Sql {
+  return sql`(select id, name from crmDeals.stages where pipelineId = ${pipelineId}) t`;
 }
 
 /**
@@ -147,7 +156,9 @@ function nameTaken<T>(write: () => T, what: string): T {
 export function recordPipeline(name: string): Pipeline {
   const given = checkedName(name, "A pipeline");
 
-  return nameTaken(() => db.query<Pipeline>`
+  refuseTaken(sql`crmDeals.pipelines t`, given, null, "pipeline");
+
+  return db.query<Pipeline>`
     insert into crmDeals.pipelines (
       name,
       position
@@ -162,7 +173,7 @@ export function recordPipeline(name: string): Pipeline {
       name,
       position,
       archivedAt
-  `.firstOrThrow(), "pipeline");
+  `.firstOrThrow();
 }
 
 function checkedProbability(value: unknown): number {
@@ -183,7 +194,9 @@ export function recordStage(input: StageInput): Stage {
   const winProbability = checkedProbability(input.winProbability);
   const pipelineId = checkedId(input.pipelineId, "A stage's pipeline");
 
-  return nameTaken(() => db.query<Stage>`
+  refuseTaken(stagesOf(pipelineId), name, null, "stage of this pipeline");
+
+  return db.query<Stage>`
     insert into crmDeals.stages as s (
       pipelineId,
       name,
@@ -196,7 +209,7 @@ export function recordStage(input: StageInput): Stage {
       ${winProbability}::int
     )
     returning ${stageColumns()}
-  `.firstOrThrow(), "stage of this pipeline");
+  `.firstOrThrow();
 }
 
 /**
@@ -207,7 +220,9 @@ export function recordStage(input: StageInput): Stage {
 export function recordLossReason(name: string): LossReason {
   const given = checkedName(name, "A loss reason");
 
-  return nameTaken(() => db.query<LossReason>`
+  refuseTaken(sql`crmDeals.lossReasons t`, given, null, "loss reason");
+
+  return db.query<LossReason>`
     insert into crmDeals.lossReasons (
       name,
       position
@@ -222,7 +237,7 @@ export function recordLossReason(name: string): LossReason {
       name,
       position,
       archivedAt
-  `.firstOrThrow(), "loss reason");
+  `.firstOrThrow();
 }
 
 /**
@@ -241,12 +256,16 @@ export function savePipeline(input: { id?: string; name: string }): PipelineSett
 
   const name = checkedName(input.name, "A pipeline");
 
-  const renamed = nameTaken(() => db.query<{ id: string }>`
+  const pipelineId = checkedId(input.id, "A pipeline");
+
+  refuseTaken(sql`crmDeals.pipelines t`, name, pipelineId, "pipeline");
+
+  const renamed = db.query<{ id: string }>`
     update crmDeals.pipelines
     set name = ${name}
-    where id = ${checkedId(input.id, "A pipeline")}
+    where id = ${pipelineId}
     returning id
-  `, "pipeline");
+  `;
 
   if (renamed.empty()) {
     throw new NotFoundError("No pipeline has that id.");
@@ -396,13 +415,15 @@ export function saveStage(input: StageInput): PipelineSettings {
   const name = checkedName(input.name, "A stage");
   const winProbability = checkedProbability(input.winProbability);
 
-  nameTaken(() => db.query`
+  refuseTaken(stagesOf(stage.pipelineId), name, stage.id, "stage of this pipeline");
+
+  db.query`
     update crmDeals.stages
     set
       name = ${name},
       winProbability = ${winProbability}::int
     where id = ${stage.id}
-  `, "stage of this pipeline");
+  `;
 
   return pipelineSettings();
 }
@@ -538,12 +559,16 @@ export function saveLossReason(input: { id?: string; name: string }): PipelineSe
 
   const name = checkedName(input.name, "A loss reason");
 
-  const renamed = nameTaken(() => db.query<{ id: string }>`
+  const reasonId = checkedId(input.id, "A loss reason");
+
+  refuseTaken(sql`crmDeals.lossReasons t`, name, reasonId, "loss reason");
+
+  const renamed = db.query<{ id: string }>`
     update crmDeals.lossReasons
     set name = ${name}
-    where id = ${checkedId(input.id, "A loss reason")}
+    where id = ${reasonId}
     returning id
-  `, "loss reason");
+  `;
 
   if (renamed.empty()) {
     throw new NotFoundError("No loss reason has that id.");

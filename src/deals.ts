@@ -367,7 +367,15 @@ function byId(entries: DirectoryEntry[]): Record<string, string> {
 }
 
 function distinct(ids: (string | null)[]): string[] {
-  return [...new Set(ids.filter((id): id is string => id !== null))];
+  const found: string[] = [];
+
+  for (const id of ids) {
+    if (id !== null && !found.includes(id)) {
+      found.push(id);
+    }
+  }
+
+  return found;
 }
 
 /**

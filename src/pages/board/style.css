@@ -112,9 +112,15 @@
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  .crm-deals-card-close {
-    color: var(--ink-soft);
+  .crm-deals-card-amount {
     white-space: nowrap;
+  }
+
+  /* The close day on a line of its own, quiet, and red once it has passed. */
+  .crm-deals-card-close {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-caption);
   }
 
   .crm-deals-card-close.is-late {

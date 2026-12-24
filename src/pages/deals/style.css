@@ -27,12 +27,12 @@
 
   /* A deal's name wraps, but never into a column too narrow to read. */
   .crm-deals-deals-name {
-    min-width: 11rem;
+    min-width: 9rem;
   }
 
   /* A long company name ends in an ellipsis, and its title says it whole. */
   .crm-deals-deals-company {
-    max-width: 13rem;
+    max-width: 10rem;
     overflow: hidden;
     text-overflow: ellipsis;
   }

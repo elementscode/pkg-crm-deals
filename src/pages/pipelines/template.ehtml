@@ -306,7 +306,7 @@ function focusAfterDelete(asking: Asking): HTMLElement | boolean {
             </ItemTitle>
             <ItemDescription>{stageFacts(stage)}</ItemDescription>
           </ItemContent>
-          <ItemActions>
+          <ItemActions class="crm-deals-pipelines-row-actions">
             <Button
               size="sm"
               variant="ghost"
@@ -384,7 +384,7 @@ function focusAfterDelete(asking: Asking): HTMLElement | boolean {
             </ItemTitle>
             <ItemDescription>{dealsText(reason.deals, "deal")} lost for it</ItemDescription>
           </ItemContent>
-          <ItemActions>
+          <ItemActions class="crm-deals-pipelines-row-actions">
             <Button
               size="sm"
               variant="ghost"

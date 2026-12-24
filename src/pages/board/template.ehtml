@@ -337,30 +337,28 @@ function isClosed(deal: Deal): boolean {
   return deal.status !== DealStatus.Open;
 }
 
-/* What a card says quietly under its facts: that the deal is past its
-   close day, and that nothing has happened on it for two weeks or more. */
+/* What a card says quietly on its last line: that nothing has happened on
+   the deal for two weeks or more. */
 function marker(data: BoardData, deal: Deal): string {
   if (isClosed(deal)) {
     return "";
   }
 
-  const said: string[] = [];
-
-  if (isPastClose(deal, data.today)) {
-    said.push("Past close day");
-  }
-
   const idle = data.idleDays === null ? undefined : data.idleDays[deal.id];
 
-  if (idle !== undefined && idle >= IDLE_DAYS) {
-    said.push(`No activity in ${idle} days`);
-  }
-
-  return said.join(" · ");
+  return idle !== undefined && idle >= IDLE_DAYS ? `No activity in ${idle} days` : "";
 }
 
+/* When the deal is expected to close: "Closes Mar 2, 2027", or for an open
+   deal whose day has passed, "Past its close day, Dec 12". */
 function closeText(data: BoardData, deal: Deal): string {
-  return deal.expectedCloseOn === null ? "No close day" : formatShortDay(deal.expectedCloseOn, data.today);
+  if (deal.expectedCloseOn === null) {
+    return "No close day";
+  }
+
+  const day = formatShortDay(deal.expectedCloseOn, data.today);
+
+  return isPastClose(deal, data.today) ? `Past its close day, ${day}` : `Closes ${day}`;
 }
 
 function message(err: unknown, fallback: string): string {
@@ -678,9 +676,6 @@ function reopen(ui: BoardUi, deal: Deal): void {
             <div class="crm-deals-card-facts">
               <span class="crm-deals-card-amount">{formatCents(deal.amountCents, data.currency)}</span>
               <Badge e:if={isClosed(deal)} variant={dealStatusVariant(deal.status)}>{dealStatusName(deal.status)}</Badge>
-              <span e:else class={["crm-deals-card-close", isPastClose(deal, data.today) && "is-late"]}>
-                {closeText(data, deal)}
-              </span>
               <Avatar
                 e:if={deal.ownerUserId !== null}
                 size="sm"
@@ -689,6 +684,9 @@ function reopen(ui: BoardUi, deal: Deal): void {
               />
             </div>
 
+            <p e:if={!isClosed(deal)} class={["crm-deals-card-close", isPastClose(deal, data.today) && "is-late"]}>
+              {closeText(data, deal)}
+            </p>
             <p e:if={marker(data, deal) !== ""} class="crm-deals-card-marker">{marker(data, deal)}</p>
             <KanbanItemMove />
           </KanbanItem>

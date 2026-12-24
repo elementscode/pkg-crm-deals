@@ -80,7 +80,7 @@ function dealsText(count: number, what: string): string {
 }
 
 function stageFacts(stage: StageWithCounts): string {
-  return `${stage.winProbability}% chance to win · ${dealsText(stage.openDeals, "open deal")}`;
+  return `${stage.winProbability}% chance to win, ${dealsText(stage.openDeals, "open deal")}`;
 }
 
 function inUse<T extends { archivedAt: Date | null }>(rows: T[]): T[] {

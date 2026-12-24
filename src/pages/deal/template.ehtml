@@ -193,7 +193,7 @@ function who(data: DealData, change: DealChange): string {
   const name = personName(data.users, change.changedByUserId);
   const when = formatInstant(change.changedAt);
 
-  return name === "" ? when : `${name} · ${when}`;
+  return name === "" ? when : `${name}, ${when}`;
 }
 
 /**
@@ -232,7 +232,7 @@ function who(data: DealData, change: DealChange): string {
         <Badge slot="badge" variant={dealStatusVariant(deal.status)}>{dealStatusName(deal.status)}</Badge>
         <p slot="description" class="crm-deals-deal-summary">
           <strong>{formatCents(deal.amountCents, data.currency)}</strong>
-          <span e:if={companyLabel(deal, ui.names) !== ""}> · {companyLabel(deal, ui.names)}</span>
+          <span e:if={companyLabel(deal, ui.names) !== ""}>{companyLabel(deal, ui.names)}</span>
         </p>
 
         <Button e:if={data.canManage} slot="actions" onclick={() => ui.editing = true}>Edit</Button>

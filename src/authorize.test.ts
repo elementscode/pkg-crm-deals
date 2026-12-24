@@ -5,6 +5,7 @@ import {
   contactChoices,
   createDeal,
   dealNames,
+  dealOutcome,
   loseDeal,
   moveDeal,
   openDealsView,
@@ -86,6 +87,7 @@ function guarded(r: Rows): Record<CrmDealsAction, Calls> {
       "deals load": () => dealsLoad(request(), RESPONSE),
       "deal load": () => dealLoad(request({ id: r.open.id }), RESPONSE),
       dealNames: () => dealNames([], []),
+      dealOutcome: () => dealOutcome(r.won.id),
       companyChoices: () => companyChoices("harbor"),
       contactChoices: () => contactChoices("mira"),
     },
@@ -308,6 +310,8 @@ test("authorize", () => {
     equal(moveDeal(bens.id, made.second.id).stageId, made.second.id, "a rep moves their own deal");
     assert(throws(() => moveDeal(adas.id, made.second.id)) instanceof ForbiddenError, "and not another's");
     assert(throws(() => winDeal(adas.id)) instanceof ForbiddenError);
+    assert(throws(() => dealOutcome(adas.id)) instanceof ForbiddenError, "a rep is not told how another's deal ended");
+    equal(dealOutcome(bens.id), DealStatus.Open);
     assert(throws(() => loseDeal(adas.id, why.id)) instanceof ForbiddenError);
     assert(throws(() => updateDeal(adas.id, { amountCents: 1 })) instanceof ForbiddenError);
     assert(throws(() => updateDeal(bens.id, { ownerUserId: ADA.id })) instanceof ForbiddenError, "a rep does not hand a deal on");

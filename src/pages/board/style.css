@@ -5,29 +5,67 @@
     min-width: 0;
   }
 
-  /* The line a refused move is explained on, between the filters and the
-     board. It keeps its height while empty, so a message never moves the
-     board, and it takes the place of the gap over the board. */
-  .crm-deals-board-error {
-    min-height: calc(var(--text-sm) * var(--leading-body));
-    margin-block: calc(var(--space-2) * -1);
-    color: var(--danger-ink);
+  /* The line between the filters and the board. It says why a change was
+     refused, or that a deal was marked won or lost, with Undo. It keeps its
+     height while empty, so a message never moves the board, and it takes
+     the place of the gap over the board. */
+  .crm-deals-board-notice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height-sm);
+    margin-block: calc(var(--space-3) * -1);
+    color: var(--ink-soft);
     font-size: var(--text-sm);
+  }
+
+  .crm-deals-board-notice.is-error {
+    color: var(--danger-ink);
   }
 
   /* A column is no taller than the window leaves under the app's header,
      the page's header and the filters, so a long column scrolls inside
      itself and the stage names stay in view. */
   .crm-deals-board-page .crm-deals-board {
-    --kanban-column-width: 15rem;
-    --kanban-column-max-height: max(22rem, calc(100dvh - 25rem));
+    --kanban-column-width: 15.5rem;
+    --kanban-column-max-height: max(22rem, calc(100dvh - 21.5rem));
+    --kanban-card-gap: var(--space-1-5);
+    --kanban-pad: var(--space-3);
+  }
+
+  /* The columns stand on the page's own white, with one hairline between
+     two columns and no box and no fill of their own. */
+  .crm-deals-board .crm-deals-lanes {
+    gap: 0;
+  }
+
+  .crm-deals-board .crm-deals-lane {
+    border: 0;
+    border-inline-start: var(--surface-border-width) solid var(--surface-border);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .crm-deals-board .crm-deals-lane:first-of-type {
+    border-inline-start: 0;
+  }
+
+  /* The list of a column's cards. What runs under its foot fades out, so a
+     card is never cut with a hard edge and a person sees that the column
+     scrolls. The list ends with padding as tall as the fade, so the last
+     card scrolls clear of it. */
+  .crm-deals-lane .kanban-column-content {
+    padding-block-end: var(--space-8);
+    mask-image: linear-gradient(to bottom, var(--ink) calc(100% - var(--space-8)), transparent);
   }
 
   /* The total of a column's open deals, at the end of its header. */
   .crm-deals-board-total {
+    margin-inline-start: auto;
     color: var(--ink-soft);
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums lining-nums;
+    text-align: end;
     white-space: nowrap;
   }
 
@@ -38,24 +76,35 @@
 
   .crm-deals-board-empty {
     margin: 0;
-    padding: var(--space-3) var(--space-1);
+    padding: var(--space-2) var(--space-1);
     color: var(--ink-dim);
     font-size: var(--text-sm);
   }
 
-  .crm-deals-board-more {
-    margin: 0 var(--space-3) var(--space-3);
+  /* The button that draws more cards follows the last card of its column,
+     as wide as a card, and quiet. */
+  .crm-deals-board .crm-deals-board-more {
+    flex: none;
+    color: var(--ink-soft);
   }
 
+  /* A card: the name, the company, then the amount with the close day and
+     the owner. Its border is the page's hairline, and it has no shadow. */
   .crm-deals-board .crm-deals-card {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-1);
+    gap: var(--space-0-5);
     min-width: 0;
+    max-height: 12rem;
+    padding: var(--space-1-5) var(--space-3);
+    box-shadow: none;
+    transition:
+      background-color 1.4s ease-out,
+      border-color 1.4s ease-out;
   }
 
-  /* The name, and the menu button at the end of its first line. */
+  /* The name, and the menu button at the end of its line. */
   .crm-deals-card-top {
     display: flex;
     align-items: flex-start;
@@ -68,7 +117,8 @@
     flex: 1 1 auto;
     min-width: 0;
     color: var(--ink);
-    font-weight: var(--weight-medium);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
     line-height: var(--leading-snug);
     text-decoration: none;
     overflow-wrap: anywhere;
@@ -78,74 +128,125 @@
     text-decoration: underline;
   }
 
-  /* The menu button sits in the card's corner without making the first
-     line taller than the name. */
-  .crm-deals-card-menu {
+  /* The menu button has no box until the pointer is over it or it has the
+     focus, and it stands on the name's line without making the line
+     taller. With a mouse it is drawn while the pointer is over its card,
+     while the card holds the focus and while its menu is open. On a touch
+     screen it is always drawn. */
+  .crm-deals-card .crm-deals-card-menu {
     flex: none;
     margin-block: calc(var(--space-1) * -1);
     margin-inline-end: calc(var(--space-1) * -1);
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ink-soft);
   }
 
-  /* The company's line is held when a deal has none, so every card's
-     facts are at the same height. */
+  .crm-deals-card .crm-deals-card-menu:hover,
+  .crm-deals-card .crm-deals-card-menu:focus-visible,
+  .crm-deals-card .crm-deals-card-menu[data-state="open"] {
+    background: var(--bg-muted);
+    color: var(--ink);
+  }
+
+  @media (hover: hover) {
+    .crm-deals-card .crm-deals-card-menu {
+      opacity: 0;
+    }
+
+    .crm-deals-card:hover .crm-deals-card-menu,
+    .crm-deals-card:focus-within .crm-deals-card-menu,
+    .crm-deals-card .crm-deals-card-menu[data-state="open"] {
+      opacity: 1;
+    }
+  }
+
   .crm-deals-card-company {
-    min-height: calc(var(--text-sm) * var(--leading-body));
     margin: 0;
     color: var(--ink-soft);
-    font-size: var(--text-sm);
+    font-size: var(--text-caption);
+    line-height: var(--leading-snug);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* The amount, the close day, and the owner at the end of the line. */
+  /* The amount at the start of the line, and the close day and the owner
+     at its end. */
   .crm-deals-card-facts {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
-    min-height: var(--control-height-sm);
+    min-height: 1.5rem;
+  }
+
+  .crm-deals-card-amount {
+    color: var(--ink);
     font-size: var(--text-sm);
-  }
-
-  .crm-deals-card-amount {
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums lining-nums;
-  }
-
-  .crm-deals-card-amount {
     white-space: nowrap;
   }
 
-  /* The close day on a line of its own, quiet, and red once it has passed. */
+  .crm-deals-card-amount.is-none {
+    color: var(--ink-dim);
+    font-weight: var(--weight-body);
+  }
+
+  .crm-deals-card-end {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
   .crm-deals-card-close {
-    margin: 0;
+    overflow: hidden;
     color: var(--ink-soft);
     font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums lining-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .crm-deals-card-close.is-late {
-    color: var(--danger-ink);
+  /* The owner's initials, smaller than a control so the line stays low. */
+  .crm-deals-card .crm-deals-card-owner {
+    --avatar-size: 1.5rem;
+
+    flex: none;
   }
 
-  .crm-deals-card-owner {
-    margin-inline-start: auto;
-  }
-
-  .crm-deals-card-marker {
+  /* A warning, on a line of its own under the amount: a small icon and
+     the words in the warning ink. */
+  .crm-deals-card-warning {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
     margin: 0;
-    color: var(--ink-dim);
+    color: var(--warning-ink);
     font-size: var(--text-caption);
   }
 
   /* A card another person just moved is tinted, and the tint fades. */
-  .crm-deals-board .crm-deals-card {
-    transition: background-color 1.4s ease-out, border-color 1.4s ease-out;
-  }
-
   .crm-deals-board .crm-deals-card[data-arrived] {
     border-color: var(--ink-dim);
     background-color: var(--bg-muted);
     transition: none;
+  }
+
+  /* A card whose deal was just won or lost says so for a moment and takes
+     no press. Then it closes: it gets shorter until it is gone, and the
+     cards under it move up by its height and no more. */
+  .crm-deals-board .crm-deals-card[data-leaving] {
+    pointer-events: none;
+  }
+
+  .crm-deals-board .crm-deals-card[data-leaving="closing"] {
+    flex: none;
+    min-height: 0;
+    overflow: hidden;
   }
 
   /* With reduced motion the tint does not fade: it is there, then gone. */

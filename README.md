@@ -69,7 +69,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/deals/board/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { BoardData } from "@elements/crm-deals/pages/board";
 import { Board } from "@elements/crm-deals/pages/board/template";
 
@@ -91,8 +91,12 @@ import { Board } from "@elements/crm-deals/pages/board/template";
 </html>
 ```
 
-Every page has the same two files, with the folder's name in the two import
-paths, the tag and the data type.
+```css app/pages/deals/board/style.css
+@import "#app/shared/styles/page.css";
+```
+
+Every page has the same three files, with the folder's name in the two
+import paths, the tag and the data type.
 
 | Folder | Tag and data type | Route | Required `links` | `links` that accept `null` |
 |---|---|---|---|---|
@@ -108,7 +112,7 @@ own pages of one company and one contact. With `null` the name is text with
 no link. Route `/deals/:id` after the routes with a fixed last segment.
 
 `<Deal>` has two named slots, `activity` and `tasks`, drawn between the
-deal's facts and its history. The app's wrapper puts its own content for the
+deal's facts and its history. The page in your project that shows it puts its own content for the
 deal in them, and an empty slot takes no room:
 
 ```ehtml app/pages/deals/deal/template.ehtml
@@ -155,7 +159,7 @@ crmDeals.configure({}, {
 `about.userId` is the current user and `about.ownerUserId` the owner of the
 deal a request reads or changes. For a page of many deals `about.ownerUserId`
 is the owner the app limited the page to, or `null` for everyone's deals. The
-app limits a rep's pages in its wrapper, and the load function then reads no
+app limits a rep's pages where it calls `load`, and the load function then reads no
 other person's deal and the live connection sends none:
 
 ```ts app/pages/deals/board/index.ts
@@ -250,7 +254,10 @@ the move. A move the server refuses puts the card back and the page says
 why. While a person drags a card, the board holds what other people do and
 draws it when the card is dropped. Two people who move one deal at once are
 served one after the other: the later move wins and the history has both. A
-card another person moved is tinted for a moment.
+card another person moved is tinted for a moment. A deal marked won or lost
+shows "Won" or "Lost" on its card on every open board, then the card closes
+and the column's count and total change. The person who marked it gets a
+line with Undo, which calls `reopenDeal`.
 
 With `onlyOwner` the board's view holds the open deals of that owner alone.
 A deal given to another owner is removed from the page.

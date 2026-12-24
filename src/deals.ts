@@ -856,6 +856,21 @@ export function reopenDeal(id: string): Deal {
 }
 
 /**
+ * The status of a deal, for a board whose card just left it: the board
+ * shows that the deal was won or lost before the card goes. The authorize
+ * hook is told the deal's owner.
+ *
+ * @rpc
+ */
+export function dealOutcome(id: string): DealStatus {
+  const deal = findDeal(id);
+
+  authorize(CrmDealsAction.Read, deal.ownerUserId);
+
+  return deal.status;
+}
+
+/**
  * The names of companies and contacts by id, for a page that was sent a
  * deal after it loaded.
  *

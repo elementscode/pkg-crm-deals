@@ -237,32 +237,24 @@ function who(data: DealData, change: DealChange): string {
 
         <Button e:if={data.canManage} slot="actions" onclick={() => ui.editing = true}>Edit</Button>
         <Button
-          e:if={data.canManage && deal.status === DealStatus.Open}
+          e:if={data.canManage}
           slot="actions"
-          disabled={ui.busy}
+          disabled={ui.busy || deal.status !== DealStatus.Open}
           focusableWhenDisabled
           onclick={() => ui.losing = true}
         >
           Mark lost
         </Button>
         <Button
-          e:if={data.canManage && deal.status === DealStatus.Open}
+          e:if={data.canManage}
           slot="actions"
-          variant="primary"
+          class="crm-deals-deal-outcome"
+          variant={deal.status === DealStatus.Open ? "primary" : "outline"}
           disabled={ui.busy}
           focusableWhenDisabled
-          onclick={() => markWon(ui, deal)}
+          onclick={() => (deal.status === DealStatus.Open ? markWon(ui, deal) : reopen(ui, deal))}
         >
-          Mark won
-        </Button>
-        <Button
-          e:if={data.canManage && deal.status !== DealStatus.Open}
-          slot="actions"
-          disabled={ui.busy}
-          focusableWhenDisabled
-          onclick={() => reopen(ui, deal)}
-        >
-          Reopen
+          {deal.status === DealStatus.Open ? "Mark won" : "Reopen"}
         </Button>
       </PageHeader>
 

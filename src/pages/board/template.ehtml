@@ -74,7 +74,7 @@ interface BoardUi {
   frozen: KanbanValue | null;
 
   /* The card a drop put somewhere, until the board has written it. */
-  dropped: { id: string; column: string; byPointer: boolean } | null;
+  dropped: { id: string; column: string; byButton: boolean } | null;
 
   /* Deals this page marked won or lost. They stay on the board, marked,
      until the page is loaded again. */
@@ -394,18 +394,22 @@ function onMove(data: BoardData, ui: BoardUi, e: KanbanMoveEvent): void {
     return;
   }
 
-  ui.dropped = { id: e.id, column: e.to.column, byPointer: e.source === "pointer" };
+  ui.dropped = { id: e.id, column: e.to.column, byButton: e.source === "button" };
 }
 
-/* Puts the focus back on a card that the keyboard or a button moved, so
-   the next key acts on the same card. The window stays where it is. */
+/* Puts the focus back on a card that one of its own buttons moved, once
+   the card is drawn in its new column, so the next key acts on the same
+   card. The window stays where it is. A card the keyboard moved gets the
+   focus from the board itself. */
 function focusCard(id: string): void {
-  flush();
+  requestAnimationFrame(() => {
+    flush();
 
-  const card = document.querySelector<HTMLElement>(`[data-crm-deals-card="${id}"]`);
-  const grab = card?.querySelector<HTMLElement>("[data-kanban-activator]") ?? card;
+    const card = document.querySelector<HTMLElement>(`[data-crm-deals-card="${id}"]`);
+    const grab = card?.querySelector<HTMLElement>("[data-kanban-activator]") ?? card;
 
-  grab?.focus({ preventScroll: true });
+    grab?.focus({ preventScroll: true });
+  });
 }
 
 /* Saves a card where it was dropped. The card is already there: the board
@@ -436,7 +440,7 @@ function onDropped(data: BoardData, ui: BoardUi, next: KanbanValue): void {
 
   const rank = rankBetween(cards[at - 1]?.boardRank ?? null, cards[at + 1]?.boardRank ?? null);
 
-  moveTo(data, ui, deal, dropped.column, rank, !dropped.byPointer);
+  moveTo(data, ui, deal, dropped.column, rank, dropped.byButton);
 }
 
 /* Puts a deal in a stage at a place, here at once and then on the server. */

@@ -6,6 +6,12 @@
     container-type: inline-size;
   }
 
+  /* One button marks the deal won and, once it is closed, opens it again.
+     It is wide enough for both, so it keeps its size and the focus. */
+  .crm-deals-deal-outcome {
+    min-width: 6.5rem;
+  }
+
   .crm-deals-deal-summary {
     margin: 0;
     color: var(--ink-soft);

@@ -379,11 +379,76 @@ exception
 end;
 $$;
 
--- Tells every app server that a deal or a row of history was written, with
--- the row's id. Each app server reads the row and sends it to the open
--- pages that show it, so a board and a deal's page stay current whichever
--- function, job or session made the write.
-create or replace function crmDeals.notifyWrite()
+-- An instant as the app's pages read one: the millisecond it is in, and the
+-- microseconds after that millisecond.
+create or replace function crmDeals.instantJson(at timestamptz)
+returns json
+language sql
+immutable
+as $$
+  select json_build_object(
+    '$type', 'Date',
+    '$value', floor(extract(epoch from at) * 1000)::bigint,
+    '$micros', extract(microseconds from at)::bigint % 1000
+  );
+$$;
+
+-- Tells every app server that a deal was written, with the row in the field
+-- names the app uses. Each app server sends the row to the open pages that
+-- show it, so a board and a deal's page stay current whichever function,
+-- job or session made the write. A row too large for a notification goes
+-- as its id, and the app server reads the row.
+create or replace function crmDeals.notifyDeal()
+returns trigger
+language plpgsql
+as $$
+declare
+  r record;
+  payload text;
+begin
+  r := coalesce(new, old);
+
+  payload := json_build_object(
+    'op', lower(tg_op),
+    'data', json_build_object(
+      'id', r.id,
+      'createdAt', crmDeals.instantJson(r.createdAt),
+      'updatedAt', crmDeals.instantJson(r.updatedAt),
+      'name', r.name,
+      'amountCents', r.amountCents,
+      'expectedCloseOn', r.expectedCloseOn::text,
+      'status', r.status,
+      'stageId', r.stageId,
+      'pipelineId', (select s.pipelineId from crmDeals.stages s where s.id = r.stageId),
+      'boardRank', r.boardRank,
+      'ownerUserId', r.ownerUserId,
+      'companyId', r.companyId,
+      'companyName', r.companyName,
+      'contactId', r.contactId,
+      'contactName', r.contactName,
+      'source', r.source,
+      'lossReasonId', r.lossReasonId,
+      'lossNote', r.lossNote,
+      'closedOn', r.closedOn::text
+    )
+  )::text;
+
+  if octet_length(payload) >= 8000 then
+    payload := json_build_object('op', lower(tg_op), 'id', r.id)::text;
+  end if;
+
+  perform pg_notify(channel_name('crm_deals_deals'), payload);
+
+  return r;
+end;
+$$;
+
+create or replace trigger dealsNotifyWrite
+  after insert or update or delete on crmDeals.deals
+  for each row execute function crmDeals.notifyDeal();
+
+-- The same for a row of a deal's history.
+create or replace function crmDeals.notifyDealChange()
 returns trigger
 language plpgsql
 as $$
@@ -393,21 +458,29 @@ begin
   r := coalesce(new, old);
 
   perform pg_notify(
-    channel_name(tg_argv[0]),
-    json_build_object('op', lower(tg_op), 'id', r.id)::text
+    channel_name('crm_deals_deal_changes'),
+    json_build_object(
+      'op', lower(tg_op),
+      'data', json_build_object(
+        'id', r.id,
+        'dealId', r.dealId,
+        'changedAt', crmDeals.instantJson(r.changedAt),
+        'changedByUserId', r.changedByUserId,
+        'fromStageId', r.fromStageId,
+        'fromStatus', r.fromStatus,
+        'toStageId', r.toStageId,
+        'toStatus', r.toStatus
+      )
+    )::text
   );
 
   return r;
 end;
 $$;
 
-create or replace trigger dealsNotifyWrite
-  after insert or update or delete on crmDeals.deals
-  for each row execute function crmDeals.notifyWrite('crm_deals_deals');
-
 create or replace trigger dealChangesNotifyWrite
   after insert or delete on crmDeals.dealChanges
-  for each row execute function crmDeals.notifyWrite('crm_deals_deal_changes');
+  for each row execute function crmDeals.notifyDealChange();
 
 -- A business has one pipeline to start with, and the reasons most sales are
 -- lost for. They are written once, into a database that has no pipeline and

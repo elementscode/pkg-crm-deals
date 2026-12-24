@@ -8,12 +8,13 @@ a deal, and a page that manages pipelines, stages and loss reasons.
 
 The board and a deal's page are live. When one person drags a card to
 another stage, every other browser that has the board open draws the card in
-its new column, with the new counts and totals, with no reload.
+its new column, with the new counts and totals, at once.
 
-The package needs no other CRM package. It does not own
-companies or people, send email, compute quota or commission, or forecast.
-A company and a contact are ids of the app's own directory, or names a
-person types when the app connects no directory.
+Its page: https://elements.dev/packages/@elements/crm-deals
+
+Deals refer to companies and people by id, and `@elements/work-clients`
+keeps them. A person can also type a company's or a contact's name on a
+deal. `@elements/metrics-sales` computes the forecast from the deals.
 
 ## Integration
 

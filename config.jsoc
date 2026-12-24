@@ -3,6 +3,9 @@
   description: "A sales pipeline for a CRM. Drag deals between stages on a live board, export the deals table to CSV, and see each deal's history on its own page.",
   keywords: ["crm", "sales pipeline", "opportunities", "kanban board", "leads", "won and lost", "deal stages", "sales tracking"],
   version: "0.1.0",
+  engines: {
+    elements: ">=0.39.0-0",
+  },
 
   package: {
     peerDependencies: {

@@ -96,11 +96,16 @@ export function filterOf(query: DealsQuery): DealFilter {
   return filter;
 }
 
-/* A text as one field of a CSV file: in quotes, a quote in it doubled. A
-   text that starts with =, +, - or @ gets a ' in front, so a spreadsheet
-   shows it and does not run it as a formula. */
-function csvText(text: string): string {
-  const safe = /^[=+@-]/.test(text) ? `'${text}` : text;
+/**
+ * A text as one field of a CSV file: in quotes, a quote in it doubled. A
+ * text that, after its leading spaces, starts with =, +, -, @, a tab or a
+ * carriage return gets a ' in front, so a spreadsheet shows it and does not
+ * run it as a formula.
+ *
+ * @server
+ */
+export function csvText(text: string): string {
+  const safe = /^ *[=+@\t\r-]/.test(text) ? `'${text}` : text;
 
   return `"${safe.replace(/"/g, '""')}"`;
 }

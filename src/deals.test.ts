@@ -17,7 +17,7 @@ import {
   updateDeal,
   winDeal,
 } from "./deals";
-import { closedDealFacts, dealsQuery, exportDeals, filterOf, openDealFacts, stageSpells } from "./listing";
+import { closedDealFacts, csvText, dealsQuery, exportDeals, filterOf, openDealFacts, stageSpells } from "./listing";
 import {
   DealChangeKind,
   DealEvent,
@@ -330,6 +330,31 @@ test("deals", () => {
     assert(lines[1].startsWith(`"'=SUM(A1)","Corner Bakery","","First",Lost,12000.00,,${localDay(new Date())},"",,"${why.name}",`), lines[1]);
     assert(lines[2].startsWith('"Say ""hello"", then","Harbor Dental","Mira Chen","First",Open,1234.50,,,"Ada Park",,"",'), lines[2]);
     assert(first.id !== risky.id);
+  });
+
+  test("the export prefixes a text a spreadsheet would run: =, +, -, @, tab or CR first, after leading spaces", () => {
+    const risky = ["=1+1", "+1", "-1", "@SUM(A1)", "\t=1+1", "\r=1+1", "  =1+1", " \t=1+1", "   @x", " -1"];
+
+    for (const text of risky) {
+      equal(csvText(text), `"'${text}"`, JSON.stringify(text));
+    }
+
+    for (const text of ["Harbor Dental", "a=b", "1-2", " plain", "", "x\t=1"]) {
+      equal(csvText(text), `"${text}"`, JSON.stringify(text));
+    }
+
+    // A person's name comes from the app's hook as it is, so it reaches the file.
+    setUp({ users: () => [{ id: ADA.id, name: "\t=HYPERLINK(1)" }, { id: BEN.id, name: "  +Ben" }] });
+
+    const made = pipeline();
+
+    deal(made.first.id, { name: "A", ownerUserId: ADA.id });
+    deal(made.first.id, { name: "B", ownerUserId: BEN.id });
+
+    const lines = exportDeals({ ...dealsQuery({ stage: made.first.id, sort: "name", dir: "asc" }) }).split("\r\n");
+
+    assert(lines[1].includes(`,"'\t=HYPERLINK(1)",`), lines[1]);
+    assert(lines[2].includes(`,"'  +Ben",`), lines[2]);
   });
 
   test("the facts a metrics package reads", () => {

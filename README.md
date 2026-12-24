@@ -190,27 +190,26 @@ main();
 ## Exports
 
 Each function is exported from `@elements/crm-deals`. A day is a string such
-as `"2026-12-21"`, and an id is a UUID. A function marked `@rpc` calls
-`authorize`. The others call no access hook, and an app calls them from a
-seed, a job or a hook.
+as `"2026-12-21"`, and an id is a UUID. An app calls a function that is not
+marked `@rpc` from a seed, a job or a hook.
 
-| Function | What it does |
-|---|---|
-| `createDeal(input: NewDeal): Deal` | `@rpc`. Adds an open deal. A `NewDeal` is `{ name: "Fleet contract" }` with the optional `amountCents`, `expectedCloseOn`, `stageId`, `ownerUserId`, `companyId` or `companyName`, `contactId` or `contactName`, and `source`. With no `stageId` the deal starts in the first stage, and with no `ownerUserId` it is the current user's. |
-| `updateDeal(id, changes: DealChanges): Deal` | `@rpc`. Changes any of a deal's fields but its stage and status. A field left out keeps its value. |
-| `moveDeal(id, stageId): Deal` | `@rpc`. Moves an open deal to a stage of the pipeline it is in. |
-| `winDeal(id): Deal`, `loseDeal(id, lossReasonId, note?): Deal`, `reopenDeal(id): Deal` | `@rpc`. Mark an open deal won or lost, and open a closed deal again. |
-| `recordDeal(input, actor?)`, `recordDealChanges(id, changes, actor?)`, `recordMove(id, stageId, actor?, boardRank?)`, `recordWon(id, actor?)`, `recordLost(id, lossReasonId, note?, actor?)`, `recordReopened(id, actor?)` | The same writes with no access check. `actor` is `{ userId?, at? }`: who the history names, and an instant that backdates the write for a seed. |
-| `findDeal(id): Deal` | One deal, or a `NotFoundError`. |
-| `listDeals(filter?, sort?, descending?): Deal[]`, `listDealsPage(filter, sort, descending, page, pageSize)` | Deals that pass a `DealFilter` of `{ status?, pipelineId?, stageId?, ownerUserId?, closeMonth?, search? }`. The second returns `{ rows, total }` for one page, counted from 1. |
-| `dealHistory(dealId): DealChange[]` | Each change of a deal's stage or status, the earliest first: `{ changedAt, changedByUserId, fromStageId, fromStatus, toStageId, toStatus }`. |
-| `openDealFacts(): OpenDealFact[]` | Every open deal, each as its `amountCents`, `expectedCloseOn`, `ownerUserId`, `stageId`, `stageName`, `winProbability` (0 to 100), `source` and `createdOn`. |
-| `closedDealFacts(fromOn, toOn): ClosedDealFact[]` | The deals won or lost in a range of days, with `status`, `amountCents`, `createdOn`, `closedOn`, `lossReasonName` and `stages`: each stage the deal was in as `{ stageId, stageName, enteredAt, leftAt }`. |
-| `stageSpells(dealIds): Record<string, StageSpell[]>` | Each stage every one of the deals was in, by deal id, in the same form, read in one query. |
-| `exportDeals(query): string` | `@rpc`. The deals a table query shows as the text of a CSV file. |
-| `listPipelines()`, `listStages(pipelineId?)`, `listLossReasons()` | The managed lists in order, archived rows last. A stage has `openDeals` and `deals`, and a loss reason `deals`. |
-| `recordPipeline(name)`, `recordStage({ pipelineId, name, winProbability })`, `recordLossReason(name)` | Add a row at the end of a list, with no access check. |
-| `sample(options?): SampleCounts` | Writes sample deals and their history in date order and returns `{ deals, open, won, lost, changes }`. Options: `deals` (120), `months` (12), `today` (the server's local day), `owners` (user ids, taken in turn) and `companies` (`{ id, contactIds }[]` from the app's directory; with none each deal has a typed company and contact name). It throws `ForbiddenError` on a deploy machine. |
+| Function | What it does | Access |
+|---|---|---|
+| `createDeal(input: NewDeal): Deal` | `@rpc`. Adds an open deal. A `NewDeal` is `{ name: "Fleet contract" }` with the optional `amountCents`, `expectedCloseOn`, `stageId`, `ownerUserId`, `companyId` or `companyName`, `contactId` or `contactName`, and `source`. With no `stageId` the deal starts in the first stage, and with no `ownerUserId` it is the current user's. | checks access itself |
+| `updateDeal(id, changes: DealChanges): Deal` | `@rpc`. Changes any of a deal's fields but its stage and status. A field left out keeps its value. | checks access itself |
+| `moveDeal(id, stageId): Deal` | `@rpc`. Moves an open deal to a stage of the pipeline it is in. | checks access itself |
+| `winDeal(id): Deal`, `loseDeal(id, lossReasonId, note?): Deal`, `reopenDeal(id): Deal` | `@rpc`. Mark an open deal won or lost, and open a closed deal again. | checks access itself |
+| `recordDeal(input, actor?)`, `recordDealChanges(id, changes, actor?)`, `recordMove(id, stageId, actor?, boardRank?)`, `recordWon(id, actor?)`, `recordLost(id, lossReasonId, note?, actor?)`, `recordReopened(id, actor?)` | The same writes. `actor` is `{ userId?, at? }`: who the history names, and an instant that backdates the write for a seed. | the caller authorizes |
+| `findDeal(id): Deal` | One deal, or a `NotFoundError`. | the caller authorizes |
+| `listDeals(filter?, sort?, descending?): Deal[]`, `listDealsPage(filter, sort, descending, page, pageSize)` | Deals that pass a `DealFilter` of `{ status?, pipelineId?, stageId?, ownerUserId?, closeMonth?, search? }`. The second returns `{ rows, total }` for one page, counted from 1. | the caller authorizes |
+| `dealHistory(dealId): DealChange[]` | Each change of a deal's stage or status, the earliest first: `{ changedAt, changedByUserId, fromStageId, fromStatus, toStageId, toStatus }`. | the caller authorizes |
+| `openDealFacts(): OpenDealFact[]` | Every open deal, each as its `amountCents`, `expectedCloseOn`, `ownerUserId`, `stageId`, `stageName`, `winProbability` (0 to 100), `source` and `createdOn`. | the caller authorizes |
+| `closedDealFacts(fromOn, toOn): ClosedDealFact[]` | The deals won or lost in a range of days, with `status`, `amountCents`, `createdOn`, `closedOn`, `lossReasonName` and `stages`: each stage the deal was in as `{ stageId, stageName, enteredAt, leftAt }`. | the caller authorizes |
+| `stageSpells(dealIds): Record<string, StageSpell[]>` | Each stage every one of the deals was in, by deal id, in the same form, read in one query. | the caller authorizes |
+| `exportDeals(query): string` | `@rpc`. The deals a table query shows as the text of a CSV file. | checks access itself |
+| `listPipelines()`, `listStages(pipelineId?)`, `listLossReasons()` | The managed lists in order, archived rows last. A stage has `openDeals` and `deals`, and a loss reason `deals`. | the caller authorizes |
+| `recordPipeline(name)`, `recordStage({ pipelineId, name, winProbability })`, `recordLossReason(name)` | Add a row at the end of a list. | the caller authorizes |
+| `sample(options?): SampleCounts` | Writes sample deals and their history in date order and returns `{ deals, open, won, lost, changes }`. Options: `deals` (120), `months` (12), `today` (the server's local day), `owners` (user ids, taken in turn) and `companies` (`{ id, contactIds }[]` from the app's directory; with none each deal has a typed company and contact name). It throws `ForbiddenError` on a deploy machine. | the caller authorizes |
 
 A metrics package does not import this package. The app passes it the facts:
 `openDeals: () => crmDeals.openDealFacts()`. `@elements/crm-deals/models`

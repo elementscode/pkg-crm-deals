@@ -32,13 +32,19 @@
     overflow: hidden;
     border: var(--surface-border-width) solid var(--surface-border);
     border-radius: var(--radius-surface);
-    background: var(--surface-border);
+    background: var(--surface-bg);
     list-style: none;
   }
 
+  /* A hairline after each step and under each row of steps. The box cuts
+     off the ones at its own edges, and a last row with fewer steps leaves
+     the box's own fill, not a block of the rule's colour. */
   .crm-deals-deal-step-item {
     display: flex;
     min-width: 0;
+    box-shadow:
+      var(--surface-border-width) 0 0 var(--surface-border),
+      0 var(--surface-border-width) 0 var(--surface-border);
   }
 
   /* One step: the stage's name over its chance to win. A step is a button

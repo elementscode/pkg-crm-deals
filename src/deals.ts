@@ -512,6 +512,17 @@ function writeChange(before: Deal | null, after: Deal, actor: Actor): void {
  * @server
  */
 export function recordDeal(input: NewDeal, actor: Actor = {}): Deal {
+  return addDeal(input, actor, null);
+}
+
+/**
+ * Adds a deal as recordDeal does, with an id the caller chose. Only the
+ * sample data uses it: its deals have fixed ids, so a second run finds them
+ * and adds nothing. With a null id the database assigns one.
+ *
+ * @server
+ */
+export function addDeal(input: NewDeal, actor: Actor, id: string | null): Deal {
   const name = checkedName(input.name, "A deal");
   const amountCents = checkedAmount(input.amountCents ?? 0);
   const expectedCloseOn = optionalDay(input.expectedCloseOn, "The expected close day");
@@ -525,6 +536,7 @@ export function recordDeal(input: NewDeal, actor: Actor = {}): Deal {
 
     const added = db.query<{ id: string }>`
       insert into crmDeals.deals (
+        id,
         createdAt,
         name,
         amountCents,
@@ -538,6 +550,7 @@ export function recordDeal(input: NewDeal, actor: Actor = {}): Deal {
         contactName,
         source
       ) values (
+        coalesce(${id}::uuid, uuidGenerateV7()),
         coalesce(${actor.at ?? null}::timestamptz, now()),
         ${name},
         ${amountCents}::bigint,

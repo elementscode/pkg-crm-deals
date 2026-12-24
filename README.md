@@ -13,8 +13,7 @@ its new column, with the new counts and totals, with no reload.
 The package needs no other CRM package. It does not own
 companies or people, send email, compute quota or commission, or forecast.
 A company and a contact are ids of the app's own directory, or names a
-person types when the app connects no directory. A metrics package reads the
-facts for a forecast from `openDealFacts` and `closedDealFacts`.
+person types when the app connects no directory.
 
 ## Integration
 
@@ -170,6 +169,23 @@ The `load` of `board`, `deals` and `deal` takes `{ onlyOwner }`. `board` and
 `deals` also take `{ defaultOwner }`, the owner their filter starts on, which
 is how an app makes "Mine" the first view.
 
+### Sample Data
+
+`sample()` writes a year of believable deals through the package's own
+functions, so a new app's pages are not empty. Run this program once with
+`elements run sample.ts`. A second run adds nothing.
+
+```ts sample.ts
+import "./setup";
+import * as crmDeals from "@elements/crm-deals";
+
+async function main(): Promise<void> {
+  console.log(await crmDeals.sample());
+}
+
+main();
+```
+
 ## Exports
 
 Each function is exported from `@elements/crm-deals`. A day is a string such
@@ -192,13 +208,11 @@ seed, a job or a hook.
 | `exportDeals(query): string` | `@rpc`. The deals a table query shows as the text of a CSV file. |
 | `listPipelines()`, `listStages(pipelineId?)`, `listLossReasons()` | The managed lists in order, archived rows last. A stage has `openDeals` and `deals`, and a loss reason `deals`. |
 | `recordPipeline(name)`, `recordStage({ pipelineId, name, winProbability })`, `recordLossReason(name)` | Add a row at the end of a list, with no access check. |
+| `sample(options?): SampleCounts` | Writes sample deals and their history in date order and returns `{ deals, open, won, lost, changes }`. Options: `deals` (120), `months` (12), `today` (the server's local day), `owners` (user ids, taken in turn) and `companies` (`{ id, contactIds }[]` from the app's directory; with none each deal has a typed company and contact name). It throws `ForbiddenError` on a deploy machine. |
 
 A metrics package does not import this package. The app passes it the facts:
-`openDeals: () => crmDeals.openDealFacts()`.
-
-`@elements/crm-deals/models` exports the types, the enums and functions that
-also run in the browser, `formatCents`, `dealStatusName`, `changeText` and
-`rankBetween` among them.
+`openDeals: () => crmDeals.openDealFacts()`. `@elements/crm-deals/models`
+exports the types, the enums and the functions that also run in the browser.
 
 ## Hooks
 
@@ -237,8 +251,7 @@ row of stage buttons. A column draws 50 cards and a button that shows more.
 `deals` reads `status`, `stage`, `owner`, `close`, `q`, `sort` (`name`,
 `amount`, `close`, `created` or `stage`), `dir` (`asc` or `desc`) and
 `page`. `deal` throws a `NotFoundError` for an unknown `req.params.id`. `new`
-reads `stage`, `company` and `contact`, ids that fill the form in, as a link
-from the app's page of a company gives them.
+reads `stage`, `company` and `contact`, ids that fill the form in.
 
 ## Live Data
 
@@ -257,10 +270,8 @@ served one after the other: the later move wins and the history has both. A
 card another person moved is tinted for a moment. A deal marked won or lost
 shows "Won" or "Lost" on its card on every open board, then the card closes
 and the column's count and total change. The person who marked it gets a
-line with Undo, which calls `reopenDeal`.
-
-With `onlyOwner` the board's view holds the open deals of that owner alone.
-A deal given to another owner is removed from the page.
+line with Undo, which calls `reopenDeal`. With `onlyOwner`, a deal given to
+another owner is removed from the page.
 
 ## Configuration
 
@@ -316,5 +327,4 @@ is the `kind` of a `DealEvent`. It is not stored.
 
 ## Tests
 
-`elements test` runs the package's tests. `src/concurrency.test.ts` commits
-for real and runs two transactions at once on two connections.
+`elements test` runs the package's tests.

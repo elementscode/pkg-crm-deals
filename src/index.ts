@@ -19,6 +19,7 @@ export {
   winDeal,
 } from "./deals";
 export { closedDealFacts, exportDeals, openDealFacts } from "./listing";
+export { SampleCompany, SampleCounts, SampleOptions, sample } from "./sample";
 export {
   listLossReasons,
   listPipelines,

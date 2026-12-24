@@ -1,0 +1,474 @@
+import "./style.css";
+import type { PipelinesData, PipelinesLinks } from "./index";
+import { flush } from "@elements/app";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogFooter,
+} from "@elements/ui/alert-dialog";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Dialog, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@elements/ui/item";
+import { PageHeader } from "@elements/ui/page-header";
+import { LossReasonWithCount, StageWithCounts } from "../../models";
+import {
+  Direction,
+  PipelineSettings,
+  PipelineWithStages,
+  archiveLossReason,
+  archivePipeline,
+  archiveStage,
+  deleteLossReason,
+  deletePipeline,
+  deleteStage,
+  moveLossReason,
+  moveStage,
+  saveLossReason,
+  savePipeline,
+  saveStage,
+} from "../../pipelines";
+
+/* What the dialog that adds or changes a row holds. */
+interface Editing {
+  open: boolean;
+  kind: "pipeline" | "stage" | "reason";
+
+  /* The id of the row being changed, or "" for a new one. */
+  id: string;
+
+  /* The pipeline a stage is in. */
+  pipelineId: string;
+  name: string;
+  probability: string;
+  error: string;
+  saving: boolean;
+}
+
+/* The row the page asks about before it deletes it. */
+interface Asking {
+  open: boolean;
+  kind: "pipeline" | "stage" | "reason";
+  id: string;
+  name: string;
+  error: string;
+  deleting: boolean;
+}
+
+/* What the page keeps for itself. errors holds what a refused change said,
+   by the id of the pipeline it was in, or "reasons". */
+interface PipelinesUi {
+  settings: PipelineSettings;
+  errors: Record<string, string>;
+  busy: boolean;
+  editing: Editing;
+  asking: Asking;
+}
+
+const REASONS = "reasons";
+
+function message(err: unknown): string {
+  return err instanceof Error && err.message ? err.message : "That was not saved. Try again.";
+}
+
+function dealsText(count: number, what: string): string {
+  return `${count} ${what}${count === 1 ? "" : "s"}`;
+}
+
+function stageFacts(stage: StageWithCounts): string {
+  return `${stage.winProbability}% chance to win · ${dealsText(stage.openDeals, "open deal")}`;
+}
+
+function inUse<T extends { archivedAt: Date | null }>(rows: T[]): T[] {
+  return rows.filter((row) => row.archivedAt === null);
+}
+
+/* Whether a row is the first or the last of the rows in use, which cannot
+   move further that way. */
+function atEnd<T extends { id: string; archivedAt: Date | null }>(rows: T[], row: T, direction: Direction): boolean {
+  const used = inUse(rows);
+
+  return row.archivedAt !== null || used[direction === "up" ? 0 : used.length - 1]?.id === row.id;
+}
+
+/* Runs one change, shows the lists it answers with, and puts the focus
+   back on the control that was pressed, which may have moved with its row.
+   A refused change says why on the line of its section. */
+async function run(
+  ui: PipelinesUi,
+  section: string,
+  change: () => PipelineSettings | Promise<PipelineSettings>,
+  focus: string = "",
+): Promise<void> {
+  if (ui.busy) {
+    return;
+  }
+
+  ui.busy = true;
+  ui.errors = {};
+
+  try {
+    ui.settings = await change();
+
+    if (focus !== "") {
+      flush();
+      document.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    }
+  } catch (err) {
+    ui.errors = { [section]: message(err) };
+  }
+
+  ui.busy = false;
+}
+
+function control(action: string, id: string): string {
+  return `[data-crm-deals-control="${action}:${id}"]`;
+}
+
+function edit(ui: PipelinesUi, kind: Editing["kind"], id: string, pipelineId: string, name: string, probability: number): void {
+  ui.editing = { open: true, kind, id, pipelineId, name, probability: String(probability), error: "", saving: false };
+}
+
+function editTitle(editing: Editing): string {
+  const what = editing.kind === "reason" ? "loss reason" : editing.kind;
+
+  return editing.id === "" ? `Add a ${what}` : `Edit the ${what}`;
+}
+
+/* Saves the row the dialog holds. The dialog stays open until the answer
+   is in, and shows the message when the row was not saved. */
+async function saveEdit(ui: PipelinesUi): Promise<void> {
+  const editing = ui.editing;
+
+  if (editing.saving) {
+    return;
+  }
+
+  const id = editing.id === "" ? undefined : editing.id;
+  const probability = Number(editing.probability);
+
+  editing.saving = true;
+  editing.error = "";
+
+  try {
+    if (editing.kind === "pipeline") {
+      ui.settings = await savePipeline({ id, name: editing.name });
+    } else if (editing.kind === "stage") {
+      ui.settings = await saveStage({ id, pipelineId: editing.pipelineId, name: editing.name, winProbability: probability });
+    } else {
+      ui.settings = await saveLossReason({ id, name: editing.name });
+    }
+
+    editing.open = false;
+  } catch (err) {
+    editing.error = message(err);
+  }
+
+  editing.saving = false;
+}
+
+function ask(ui: PipelinesUi, kind: Asking["kind"], id: string, name: string): void {
+  ui.asking = { open: true, kind, id, name, error: "", deleting: false };
+}
+
+function askTitle(asking: Asking): string {
+  const what = asking.kind === "reason" ? "loss reason" : asking.kind;
+
+  return `Delete the ${what} ${asking.name}?`;
+}
+
+function askDescription(asking: Asking): string {
+  return asking.kind === "pipeline" ? "Its stages are deleted with it." : "It is removed from the list.";
+}
+
+/* Deletes the row the dialog asks about. The dialog stays open until the
+   answer is in, and says why when the row was not deleted. */
+async function confirmDelete(ui: PipelinesUi, e: MouseEvent): Promise<void> {
+  e.preventDefault();
+
+  const asking = ui.asking;
+
+  if (asking.deleting) {
+    return;
+  }
+
+  asking.deleting = true;
+  asking.error = "";
+
+  try {
+    if (asking.kind === "pipeline") {
+      ui.settings = await deletePipeline(asking.id);
+    } else if (asking.kind === "stage") {
+      ui.settings = await deleteStage(asking.id);
+    } else {
+      ui.settings = await deleteLossReason(asking.id);
+    }
+
+    flush();
+    asking.open = false;
+  } catch (err) {
+    asking.error = message(err);
+  }
+
+  asking.deleting = false;
+}
+
+/* Where the focus goes when the delete dialog closes: back to the Delete
+   button that opened it, or to the page's heading when its row is gone. */
+function focusAfterDelete(asking: Asking): HTMLElement | boolean {
+  return document.querySelector<HTMLElement>(control("delete", asking.id))
+    ?? document.querySelector<HTMLElement>(".crm-deals-pipelines-add")
+    ?? true;
+}
+
+/**
+ * The content of the page that manages the pipelines: each pipeline with
+ * its stages in order and their chances to win, and the reasons a deal is
+ * lost for. A row is renamed, moved up or down, archived, and deleted when
+ * no deal ever used it. data is what the page's load function returns.
+ * links is where the app routes the board.
+ */
+<Pipelines (
+  data: PipelinesData,
+  links: PipelinesLinks,
+  private ui: PipelinesUi = {
+    settings: data.settings,
+    errors: {},
+    busy: false,
+    editing: { open: false, kind: "stage", id: "", pipelineId: "", name: "", probability: "50", error: "", saving: false },
+    asking: { open: false, kind: "stage", id: "", name: "", error: "", deleting: false },
+  },
+)>
+  <div class="crm-deals-pipelines stack is-lg">
+    <PageHeader
+      label="Sales"
+      title={data.title}
+      description="The stages a deal moves through, and the reasons a deal is lost for."
+      backHref={links.board}
+      backText="Deals"
+    >
+      <Button slot="actions" class="crm-deals-pipelines-add" onclick={() => edit(ui, "pipeline", "", "", "", 0)}>
+        Add pipeline
+      </Button>
+    </PageHeader>
+
+    <section
+      e:for={pipeline of ui.settings.pipelines}
+      e:key={(pipeline: PipelineWithStages) => pipeline.id}
+      class="crm-deals-pipelines-section"
+      aria-label={pipeline.name}
+    >
+      <div class="crm-deals-pipelines-head">
+        <h2 class="crm-deals-pipelines-title">
+          {pipeline.name}
+          <Badge e:if={pipeline.archivedAt !== null} variant="neutral">Archived</Badge>
+        </h2>
+
+        <div class="crm-deals-pipelines-actions">
+          <Button size="sm" variant="ghost" onclick={() => edit(ui, "pipeline", pipeline.id, "", pipeline.name, 0)}>Rename</Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-crm-deals-control={`archive:${pipeline.id}`}
+            onclick={() => run(ui, pipeline.id, () => archivePipeline(pipeline.id, pipeline.archivedAt === null), control("archive", pipeline.id))}
+          >
+            {pipeline.archivedAt === null ? "Archive" : "Restore"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            data-crm-deals-control={`delete:${pipeline.id}`}
+            onclick={() => ask(ui, "pipeline", pipeline.id, pipeline.name)}
+          >
+            Delete
+          </Button>
+          <Button size="sm" onclick={() => edit(ui, "stage", "", pipeline.id, "", 50)}>Add stage</Button>
+        </div>
+      </div>
+
+      <p class="crm-deals-pipelines-error" role="alert">{ui.errors[pipeline.id] ?? ""}</p>
+
+      <ItemGroup gap label={`Stages of ${pipeline.name}`}>
+        <Item
+          e:for={stage of pipeline.stages}
+          e:key={(stage: StageWithCounts) => stage.id}
+          variant="outline"
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>
+              {stage.name}
+              <Badge e:if={stage.archivedAt !== null} variant="neutral">Archived</Badge>
+            </ItemTitle>
+            <ItemDescription>{stageFacts(stage)}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon
+              label={`Move ${stage.name} up`}
+              disabled={atEnd(pipeline.stages, stage, "up")}
+              focusableWhenDisabled
+              data-crm-deals-control={`up:${stage.id}`}
+              onclick={() => run(ui, pipeline.id, () => moveStage(stage.id, "up"), control("up", stage.id))}
+            >
+              <Icon name="arrow-up" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon
+              label={`Move ${stage.name} down`}
+              disabled={atEnd(pipeline.stages, stage, "down")}
+              focusableWhenDisabled
+              data-crm-deals-control={`down:${stage.id}`}
+              onclick={() => run(ui, pipeline.id, () => moveStage(stage.id, "down"), control("down", stage.id))}
+            >
+              <Icon name="arrow-down" />
+            </Button>
+            <Button size="sm" variant="ghost" onclick={() => edit(ui, "stage", stage.id, pipeline.id, stage.name, stage.winProbability)}>
+              Edit
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="crm-deals-pipelines-archive"
+              data-crm-deals-control={`archive:${stage.id}`}
+              onclick={() => run(ui, pipeline.id, () => archiveStage(stage.id, stage.archivedAt === null), control("archive", stage.id))}
+            >
+              {stage.archivedAt === null ? "Archive" : "Restore"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={stage.deals > 0}
+              focusableWhenDisabled
+              title={stage.deals > 0 ? "A stage that holds deals is archived, not deleted." : undefined}
+              data-crm-deals-control={`delete:${stage.id}`}
+              onclick={() => ask(ui, "stage", stage.id, stage.name)}
+            >
+              Delete
+            </Button>
+          </ItemActions>
+        </Item>
+      </ItemGroup>
+    </section>
+
+    <section class="crm-deals-pipelines-section" aria-label="Loss reasons">
+      <div class="crm-deals-pipelines-head">
+        <h2 class="crm-deals-pipelines-title">Loss reasons</h2>
+
+        <div class="crm-deals-pipelines-actions">
+          <Button size="sm" onclick={() => edit(ui, "reason", "", "", "", 0)}>Add reason</Button>
+        </div>
+      </div>
+
+      <p class="crm-deals-pipelines-error" role="alert">{ui.errors[REASONS] ?? ""}</p>
+
+      <ItemGroup gap label="Loss reasons">
+        <Item
+          e:for={reason of ui.settings.lossReasons}
+          e:key={(reason: LossReasonWithCount) => reason.id}
+          variant="outline"
+          size="sm"
+        >
+          <ItemContent>
+            <ItemTitle>
+              {reason.name}
+              <Badge e:if={reason.archivedAt !== null} variant="neutral">Archived</Badge>
+            </ItemTitle>
+            <ItemDescription>{dealsText(reason.deals, "deal")} lost for it</ItemDescription>
+          </ItemContent>
+          <ItemActions>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon
+              label={`Move ${reason.name} up`}
+              disabled={atEnd(ui.settings.lossReasons, reason, "up")}
+              focusableWhenDisabled
+              data-crm-deals-control={`up:${reason.id}`}
+              onclick={() => run(ui, REASONS, () => moveLossReason(reason.id, "up"), control("up", reason.id))}
+            >
+              <Icon name="arrow-up" />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon
+              label={`Move ${reason.name} down`}
+              disabled={atEnd(ui.settings.lossReasons, reason, "down")}
+              focusableWhenDisabled
+              data-crm-deals-control={`down:${reason.id}`}
+              onclick={() => run(ui, REASONS, () => moveLossReason(reason.id, "down"), control("down", reason.id))}
+            >
+              <Icon name="arrow-down" />
+            </Button>
+            <Button size="sm" variant="ghost" onclick={() => edit(ui, "reason", reason.id, "", reason.name, 0)}>Rename</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="crm-deals-pipelines-archive"
+              data-crm-deals-control={`archive:${reason.id}`}
+              onclick={() => run(ui, REASONS, () => archiveLossReason(reason.id, reason.archivedAt === null), control("archive", reason.id))}
+            >
+              {reason.archivedAt === null ? "Archive" : "Restore"}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={reason.deals > 0}
+              focusableWhenDisabled
+              title={reason.deals > 0 ? "A reason deals were lost for is archived, not deleted." : undefined}
+              data-crm-deals-control={`delete:${reason.id}`}
+              onclick={() => ask(ui, "reason", reason.id, reason.name)}
+            >
+              Delete
+            </Button>
+          </ItemActions>
+        </Item>
+      </ItemGroup>
+    </section>
+
+    <Dialog open={ui.editing.open} title={editTitle(ui.editing)} size="sm">
+      <form class="crm-deals-pipelines-form" onsubmit={() => saveEdit(ui)}>
+        <Field label="Name" error={ui.editing.error}>
+          <Input name="name" value={ui.editing.name} required />
+        </Field>
+
+        <Field
+          e:if={ui.editing.kind === "stage"}
+          label="Chance to win"
+          description="From 0 to 100. A forecast counts this share of a deal's amount."
+        >
+          <Input type="number" name="probability" value={ui.editing.probability} min="0" max="100" step="1" required />
+        </Field>
+
+        <DialogFooter closeButton closeLabel="Cancel">
+          <Button type="submit" variant="primary" loading={ui.editing.saving}>Save</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+
+    <AlertDialog
+      open={ui.asking.open}
+      title={askTitle(ui.asking)}
+      description={askDescription(ui.asking)}
+      finalFocus={() => focusAfterDelete(ui.asking)}
+    >
+      <p class="crm-deals-pipelines-error" role="alert">{ui.asking.error}</p>
+
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={ui.asking.deleting}>Cancel</AlertDialogCancel>
+        <AlertDialogAction variant="danger" loading={ui.asking.deleting} onclick={(e: MouseEvent) => confirmDelete(ui, e)}>
+          Delete
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </AlertDialog>
+  </div>
+</Pipelines>

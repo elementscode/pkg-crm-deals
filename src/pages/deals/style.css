@@ -1,0 +1,58 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .crm-deals-deals {
+    min-width: 0;
+  }
+
+  /* A column's heading orders the table by it. The link looks like the
+     heading it is, and the column the table is ordered by has an arrow. */
+  .crm-deals-deals-sort {
+    color: inherit;
+    font: inherit;
+    text-decoration: none;
+  }
+
+  .crm-deals-deals-sort:hover {
+    text-decoration: underline;
+  }
+
+  .crm-deals-deals-table [aria-sort="ascending"] .crm-deals-deals-sort::after {
+    content: " ↑";
+  }
+
+  .crm-deals-deals-table [aria-sort="descending"] .crm-deals-deals-sort::after {
+    content: " ↓";
+  }
+
+  /* A deal's name wraps, but never into a column too narrow to read. */
+  .crm-deals-deals-name {
+    min-width: 11rem;
+  }
+
+  /* A long company name ends in an ellipsis, and its title says it whole. */
+  .crm-deals-deals-company {
+    max-width: 13rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .crm-deals-deals-stage {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .crm-deals-deals-late {
+    color: var(--danger-ink);
+  }
+
+  /* What a failed export says, under the table. The line is held while it
+     is empty, so a message moves nothing. */
+  .crm-deals-deals-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+}

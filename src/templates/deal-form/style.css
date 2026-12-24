@@ -1,0 +1,27 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .crm-deals-form {
+    min-width: 0;
+  }
+
+  /* A field alone on a line is as wide as one field of the rows over it. */
+  .crm-deals-form .crm-deals-form-half {
+    max-width: calc(50% - var(--space-2));
+  }
+
+  /* What a refused save says, after the buttons on their line, so a message
+     never moves them. */
+  .crm-deals-form-error {
+    flex: 1 1 12rem;
+    min-width: 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* Wide enough for "Create deal" and "Save changes", so the button keeps
+     its size. */
+  .crm-deals-form-save {
+    min-width: 8rem;
+  }
+}

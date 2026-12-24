@@ -1,0 +1,151 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .crm-deals-board-page {
+    min-width: 0;
+  }
+
+  /* The line a refused move is explained on, between the filters and the
+     board. It keeps its height while empty, so a message never moves the
+     board, and it takes the place of the gap over the board. */
+  .crm-deals-board-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin-block: calc(var(--space-2) * -1);
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* A column is no taller than the window leaves under the app's header,
+     the page's header and the filters, so a long column scrolls inside
+     itself and the stage names stay in view. */
+  .crm-deals-board-page .crm-deals-board {
+    --kanban-column-width: 15rem;
+    --kanban-column-max-height: max(22rem, calc(100dvh - 25rem));
+  }
+
+  /* The total of a column's open deals, at the end of its header. */
+  .crm-deals-board-total {
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums lining-nums;
+    white-space: nowrap;
+  }
+
+  .crm-deals-board-nav-count {
+    color: var(--ink-dim);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .crm-deals-board-empty {
+    margin: 0;
+    padding: var(--space-3) var(--space-1);
+    color: var(--ink-dim);
+    font-size: var(--text-sm);
+  }
+
+  .crm-deals-board-more {
+    margin: 0 var(--space-3) var(--space-3);
+  }
+
+  .crm-deals-board .crm-deals-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  /* The name, and the menu button at the end of its first line. */
+  .crm-deals-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  .crm-deals-card-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+    line-height: var(--leading-snug);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  .crm-deals-card-name:hover {
+    text-decoration: underline;
+  }
+
+  /* The menu button sits in the card's corner without making the first
+     line taller than the name. */
+  .crm-deals-card-menu {
+    flex: none;
+    margin-block: calc(var(--space-1) * -1);
+    margin-inline-end: calc(var(--space-1) * -1);
+  }
+
+  /* The company's line is held when a deal has none, so every card's
+     facts are at the same height. */
+  .crm-deals-card-company {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: var(--text-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The amount, the close day, and the owner at the end of the line. */
+  .crm-deals-card-facts {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height-sm);
+    font-size: var(--text-sm);
+  }
+
+  .crm-deals-card-amount {
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  .crm-deals-card-close {
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+
+  .crm-deals-card-close.is-late {
+    color: var(--danger-ink);
+  }
+
+  .crm-deals-card-owner {
+    margin-inline-start: auto;
+  }
+
+  .crm-deals-card-marker {
+    margin: 0;
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  /* A card another person just moved is tinted, and the tint fades. */
+  .crm-deals-board .crm-deals-card {
+    transition: background-color 1.4s ease-out, border-color 1.4s ease-out;
+  }
+
+  .crm-deals-board .crm-deals-card[data-arrived] {
+    border-color: var(--ink-dim);
+    background-color: var(--bg-muted);
+    transition: none;
+  }
+
+  /* With reduced motion the tint does not fade: it is there, then gone. */
+  @media (prefers-reduced-motion: reduce) {
+    .crm-deals-board .crm-deals-card {
+      transition: none;
+    }
+  }
+}

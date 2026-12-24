@@ -1,0 +1,324 @@
+import "./style.css";
+import { Button } from "@elements/ui/button";
+import { Combobox } from "@elements/ui/combobox";
+import { Field } from "@elements/ui/field";
+import { FormFooter, FormRow, FormSection } from "@elements/ui/form-section";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { companyChoices, contactChoices, createDeal, updateDeal } from "../../deals";
+import {
+  DEAL_SOURCES,
+  Deal,
+  DealChanges,
+  DealSource,
+  DirectoryEntry,
+  DirectoryNames,
+  Person,
+  Pipeline,
+  Stage,
+  dealSourceName,
+  dollarsText,
+  parseDollars,
+} from "../../models";
+
+interface Choice {
+  value: string;
+  label: string;
+  group?: string;
+}
+
+/** The deal as the form holds it. */
+export interface DealFormFields {
+  name: string;
+  amount: string;
+  expectedCloseOn: string;
+  stageId: string;
+  ownerUserId: string;
+  companyId: string;
+  companyName: string;
+  contactId: string;
+  contactName: string;
+  source: string;
+}
+
+/* What the last save answered. */
+interface SaveState {
+  error: string;
+  amountError: string;
+  saving: boolean;
+}
+
+/* A search of the app's directory: what was typed and what it found. */
+interface Search {
+  typed: string;
+  found: Choice[];
+  loading: boolean;
+}
+
+/** What a new deal's form starts with. Each is an id, or "" for none. */
+export interface DealFormStart {
+  stageId: string;
+  ownerUserId: string;
+  companyId: string;
+  contactId: string;
+}
+
+function fieldsOf(deal: Deal | null, start: DealFormStart): DealFormFields {
+  return {
+    name: deal?.name ?? "",
+    amount: deal ? dollarsText(deal.amountCents) : "",
+    expectedCloseOn: deal?.expectedCloseOn ?? "",
+    stageId: deal?.stageId ?? start.stageId,
+    ownerUserId: deal ? deal.ownerUserId ?? "" : start.ownerUserId,
+    companyId: deal ? deal.companyId ?? "" : start.companyId,
+    companyName: deal?.companyName ?? "",
+    contactId: deal ? deal.contactId ?? "" : start.contactId,
+    contactName: deal?.contactName ?? "",
+    source: deal?.source ?? "",
+  };
+}
+
+/* A search that already offers the entry the form holds, so the field
+   shows its name before anything is typed. */
+function searchOf(id: string, names: Record<string, string>): Search {
+  const name = names[id];
+
+  return { typed: "", found: id !== "" && name !== undefined ? [{ value: id, label: name }] : [], loading: false };
+}
+
+function choicesOf(entries: DirectoryEntry[]): Choice[] {
+  return entries.map((entry) => ({ value: entry.id, label: entry.name }));
+}
+
+/* The stages in use, under their pipeline's name when there are several. */
+function stageChoices(pipelines: Pipeline[], stages: Stage[]): Choice[] {
+  const several = pipelines.length > 1;
+  const choices: Choice[] = [];
+
+  for (const pipeline of pipelines) {
+    for (const stage of stages) {
+      if (stage.pipelineId === pipeline.id) {
+        choices.push({ value: stage.id, label: stage.name, group: several ? pipeline.name : undefined });
+      }
+    }
+  }
+
+  return choices;
+}
+
+function ownerChoices(users: Person[]): Choice[] {
+  return [{ value: "", label: "No owner" }].concat(users.map((user) => ({ value: user.id, label: user.name })));
+}
+
+const SOURCE_CHOICES: Choice[] = [{ value: "", label: "Not known" }].concat(
+  DEAL_SOURCES.map((source) => ({ value: source, label: dealSourceName(source) })),
+);
+
+/* Asks the app's directory for the companies that match what was typed.
+   An answer to an earlier search than the one now typed is dropped. */
+function findCompanies(search: Search, typed: string): void {
+  search.typed = typed;
+  search.loading = true;
+
+  try {
+    const found = companyChoices(typed);
+
+    if (search.typed === typed) {
+      search.found = choicesOf(found);
+    }
+  } catch {
+    search.found = [];
+  }
+
+  search.loading = false;
+}
+
+function findContacts(search: Search, typed: string, companyId: string): void {
+  search.typed = typed;
+  search.loading = true;
+
+  try {
+    const found = contactChoices(typed, companyId === "" ? null : companyId);
+
+    if (search.typed === typed) {
+      search.found = choicesOf(found);
+    }
+  } catch {
+    search.found = [];
+  }
+
+  search.loading = false;
+}
+
+/* The company and the contact as the save sends them. With a directory the
+   field holds an id, and with none a typed name. An emptied field removes
+   what the deal had. */
+function partyOf(connected: boolean, id: string, name: string, stored: Deal | null, which: "company" | "contact"): DealChanges {
+  const storedId = which === "company" ? stored?.companyId : stored?.contactId;
+
+  if (which === "company") {
+    if (!connected) {
+      return { companyName: name.trim() === "" ? null : name };
+    }
+
+    return id !== "" ? { companyId: id } : storedId ? { companyId: null } : {};
+  }
+
+  if (!connected) {
+    return { contactName: name.trim() === "" ? null : name };
+  }
+
+  return id !== "" ? { contactId: id } : storedId ? { contactId: null } : {};
+}
+
+function save(
+  deal: Deal | null,
+  form: DealFormFields,
+  state: SaveState,
+  hasCompanies: boolean,
+  hasContacts: boolean,
+  onSaved: (deal: Deal) => unknown,
+): void {
+  if (state.saving) {
+    return;
+  }
+
+  const amountCents = parseDollars(form.amount.trim() === "" ? "0" : form.amount);
+
+  state.error = "";
+  state.amountError = amountCents === null ? "Write an amount such as 12,500 or 12500.50." : "";
+
+  if (amountCents === null) {
+    return;
+  }
+
+  const fields: DealChanges = {
+    name: form.name,
+    amountCents,
+    expectedCloseOn: form.expectedCloseOn === "" ? null : form.expectedCloseOn,
+    ownerUserId: form.ownerUserId === "" ? null : form.ownerUserId,
+    source: form.source === "" ? null : (form.source as DealSource),
+    ...partyOf(hasCompanies, form.companyId, form.companyName, deal, "company"),
+    ...partyOf(hasContacts, form.contactId, form.contactName, deal, "contact"),
+  };
+
+  let saved: Deal | null = null;
+
+  state.saving = true;
+
+  try {
+    saved = deal === null
+      ? createDeal({ ...fields, name: form.name, stageId: form.stageId })
+      : updateDeal(deal.id, fields);
+  } catch (err) {
+    state.error = err instanceof Error && err.message ? err.message : "The deal was not saved. Try again.";
+  }
+
+  state.saving = false;
+
+  if (saved !== null) {
+    onSaved(saved);
+  }
+}
+
+/**
+ * The form that adds a deal or, with a deal, changes it: its name, amount,
+ * expected close day, owner, company, contact and source, and for a new
+ * deal its stage. With a company directory connected the company is
+ * searched for, and with none it is typed. onSaved is called with the
+ * saved deal. The default slot is drawn after the save button, for a
+ * cancel control.
+ */
+<DealForm (
+  deal: Deal | null = null,
+  pipelines: Pipeline[],
+  stages: Stage[],
+  users: Person[],
+  names: DirectoryNames,
+  hasCompanies: boolean,
+  hasContacts: boolean,
+  onSaved: (deal: Deal) => unknown,
+  start: DealFormStart = { stageId: "", ownerUserId: "", companyId: "", contactId: "" },
+  private form: DealFormFields = fieldsOf(deal, start),
+  private state: SaveState = { error: "", amountError: "", saving: false },
+  private company: Search = searchOf(deal ? deal.companyId ?? "" : start.companyId, names.companies),
+  private contact: Search = searchOf(deal ? deal.contactId ?? "" : start.contactId, names.contacts),
+)>
+  <form class="crm-deals-form" onsubmit={() => save(deal, form, state, hasCompanies, hasContacts, onSaved)}>
+    <FormSection>
+      <Field label="Deal name" required>
+        <Input name="name" value={form.name} placeholder="Fleet contract" required />
+      </Field>
+
+      <FormRow>
+        <Field label="Amount" error={state.amountError}>
+          <Input name="amount" value={form.amount} inputmode="decimal" placeholder="0" />
+        </Field>
+
+        <Field label="Expected close">
+          <Input type="date" name="expectedCloseOn" value={form.expectedCloseOn} />
+        </Field>
+      </FormRow>
+
+      <FormRow>
+        <Field e:if={deal === null} label="Stage">
+          <NativeSelect name="stageId" value={form.stageId} options={stageChoices(pipelines, stages)} required block />
+        </Field>
+
+        <Field label="Owner">
+          <NativeSelect name="ownerUserId" value={form.ownerUserId} options={ownerChoices(users)} block />
+        </Field>
+
+        <Field e:if={deal !== null} label="Source">
+          <NativeSelect name="source" value={form.source} options={SOURCE_CHOICES} block />
+        </Field>
+      </FormRow>
+
+      <FormRow>
+        <Field label="Company">
+          <Combobox
+            e:if={hasCompanies}
+            name="companyId"
+            value={form.companyId}
+            items={company.found}
+            filter={null}
+            loading={company.loading}
+            placeholder="Search companies"
+            showClear
+            block
+            onInputValueChange={(typed: string) => findCompanies(company, typed)}
+          />
+          <Input e:else name="companyName" value={form.companyName} />
+        </Field>
+
+        <Field label="Contact">
+          <Combobox
+            e:if={hasContacts}
+            name="contactId"
+            value={form.contactId}
+            items={contact.found}
+            filter={null}
+            loading={contact.loading}
+            placeholder="Search contacts"
+            showClear
+            block
+            onInputValueChange={(typed: string) => findContacts(contact, typed, form.companyId)}
+          />
+          <Input e:else name="contactName" value={form.contactName} />
+        </Field>
+      </FormRow>
+
+      <Field e:if={deal === null} label="Source" class="crm-deals-form-half">
+        <NativeSelect name="source" value={form.source} options={SOURCE_CHOICES} block />
+      </Field>
+    </FormSection>
+
+    <FormFooter>
+      <Button type="submit" variant="primary" class="crm-deals-form-save" loading={state.saving}>
+        {deal === null ? "Create deal" : "Save changes"}
+      </Button>
+      <slot/>
+      <span class="crm-deals-form-error" role="alert">{state.error}</span>
+    </FormFooter>
+  </form>
+</DealForm>

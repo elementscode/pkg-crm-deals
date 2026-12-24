@@ -1,0 +1,84 @@
+import "./style.css";
+import { Button } from "@elements/ui/button";
+import { Dialog, DialogFooter } from "@elements/ui/dialog";
+import { Field } from "@elements/ui/field";
+import { NativeSelect } from "@elements/ui/native-select";
+import { Textarea } from "@elements/ui/textarea";
+import { loseDeal } from "../../deals";
+import { Deal, LossReason } from "../../models";
+
+/* What a person chose in the dialog, and what the save answered. */
+interface Losing {
+  reasonId: string;
+  note: string;
+  error: string;
+  saving: boolean;
+}
+
+function reasonChoices(reasons: LossReason[]): { value: string; label: string }[] {
+  return reasons.map((reason) => ({ value: reason.id, label: reason.name }));
+}
+
+function title(deal: Deal | null): string {
+  return `Mark ${deal?.name ?? "this deal"} lost?`;
+}
+
+/* Marks the deal lost for the chosen reason. The dialog stays open until
+   the answer is in, and says why when the deal was not marked. */
+function markLost(deal: Deal | null, losing: Losing, done: (deal: Deal) => unknown): void {
+  if (deal === null || losing.saving) {
+    return;
+  }
+
+  let lost: Deal | null = null;
+
+  losing.saving = true;
+  losing.error = "";
+
+  try {
+    lost = loseDeal(deal.id, losing.reasonId, losing.note);
+    losing.note = "";
+  } catch (err) {
+    losing.error = err instanceof Error && err.message ? err.message : "The deal was not marked lost. Try again.";
+  }
+
+  losing.saving = false;
+
+  if (lost !== null) {
+    done(lost);
+  }
+}
+
+/**
+ * The dialog that asks why a deal was lost before it marks the deal lost.
+ * open is two-way: the page sets it true with the deal, and the dialog
+ * sets it false when it closes. reasons is the loss reasons in use. onLost
+ * is called with the deal once it is marked.
+ */
+<LostDialog (
+  open: boolean = false,
+  deal: Deal | null,
+  reasons: LossReason[],
+  onLost: (deal: Deal) => unknown,
+  private losing: Losing = { reasonId: reasons[0]?.id ?? "", note: "", error: "", saving: false },
+)>
+  <Dialog
+    open={open}
+    title={title(deal)}
+    description="The deal leaves the board. Its page keeps the reason and the note."
+  >
+    <form class="crm-deals-lost" onsubmit={() => markLost(deal, losing, (lost: Deal) => { open = false; return onLost(lost); })}>
+      <Field label="Reason" error={losing.error}>
+        <NativeSelect name="reason" value={losing.reasonId} options={reasonChoices(reasons)} required block />
+      </Field>
+
+      <Field label="Note" reserveError={false}>
+        <Textarea name="note" value={losing.note} rows={3} placeholder="Optional" />
+      </Field>
+
+      <DialogFooter closeButton closeLabel="Cancel">
+        <Button type="submit" variant="danger" loading={losing.saving}>Mark lost</Button>
+      </DialogFooter>
+    </form>
+  </Dialog>
+</LostDialog>

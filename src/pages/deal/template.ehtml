@@ -1,0 +1,359 @@
+import "./style.css";
+import type { DealData, DealLinks } from "./index";
+import { LiveView } from "@elements/app";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Card, CardContent } from "@elements/ui/card";
+import { DetailItem, DetailList } from "@elements/ui/detail-list";
+import { Dialog, DialogClose } from "@elements/ui/dialog";
+import { Empty } from "@elements/ui/empty";
+import { PageHeader } from "@elements/ui/page-header";
+import { dealNames, moveDeal, reopenDeal, winDeal } from "../../deals";
+import {
+  Deal,
+  DealChange,
+  DealStatus,
+  DirectoryNames,
+  Stage,
+  changeText,
+  companyLabel,
+  contactLabel,
+  daysBetween,
+  dealSourceName,
+  dealStatusName,
+  dealStatusVariant,
+  formatCents,
+  formatDate,
+  formatInstant,
+  isPastClose,
+  localDay,
+  personName,
+} from "../../models";
+import { DealForm } from "../../templates/deal-form";
+import { LostDialog } from "../../templates/lost-dialog";
+
+/* What the page keeps for itself. */
+interface DealUi {
+  editing: boolean;
+  losing: boolean;
+
+  /* The stage a person just chose, until the deal says it is there. The
+     step is marked at once, and the server's answer confirms it. */
+  chosenStageId: string;
+
+  /* The stage the deal was in when the person chose. Once the deal is in
+     any other stage, the page shows the deal's own stage again. */
+  chosenFromStageId: string;
+  busy: boolean;
+  error: string;
+  names: DirectoryNames;
+}
+
+function message(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+/* The steps of the deal's pipeline: its stages in use, in order, and the
+   deal's own stage when that one is archived. */
+function steps(data: DealData, deal: Deal): Stage[] {
+  return data.stages
+    .filter((stage) => stage.pipelineId === deal.pipelineId && (stage.archivedAt === null || stage.id === deal.stageId))
+    .sort((a, b) => a.position - b.position);
+}
+
+function currentStageId(ui: DealUi, deal: Deal): string {
+  return ui.chosenStageId !== "" && ui.chosenFromStageId === deal.stageId ? ui.chosenStageId : deal.stageId;
+}
+
+/* Whether a step is before the deal's stage, the stage itself, or after it. */
+function stepState(data: DealData, ui: DealUi, deal: Deal, stage: Stage): "done" | "current" | "ahead" {
+  const all = steps(data, deal);
+  const at = all.findIndex((each) => each.id === currentStageId(ui, deal));
+  const place = all.findIndex((each) => each.id === stage.id);
+
+  if (place === at) {
+    return "current";
+  }
+
+  return place < at ? "done" : "ahead";
+}
+
+function stageName(data: DealData, id: string): string {
+  return data.stages.find((stage) => stage.id === id)?.name ?? "a stage";
+}
+
+/* Moves the deal to the step a person pressed. The step is marked at once.
+   A move the server refuses unmarks it and says why. */
+function chooseStage(ui: DealUi, deal: Deal, stage: Stage): void {
+  if (ui.busy || stage.id === currentStageId(ui, deal)) {
+    return;
+  }
+
+  ui.busy = true;
+  ui.error = "";
+  ui.chosenFromStageId = deal.stageId;
+  ui.chosenStageId = stage.id;
+
+  try {
+    moveDeal(deal.id, stage.id);
+  } catch (err) {
+    ui.chosenStageId = "";
+    ui.error = message(err, "The deal was not moved. Try again.");
+  }
+
+  ui.busy = false;
+}
+
+/* Closes the edit dialog, and reads the name of a company or a contact
+   the deal was just given. */
+async function saved(ui: DealUi, deal: Deal): Promise<void> {
+  ui.editing = false;
+
+  const companyIds = deal.companyId !== null && ui.names.companies[deal.companyId] === undefined ? [deal.companyId] : [];
+  const contactIds = deal.contactId !== null && ui.names.contacts[deal.contactId] === undefined ? [deal.contactId] : [];
+
+  if (companyIds.length + contactIds.length === 0) {
+    return;
+  }
+
+  try {
+    const names = await dealNames(companyIds, contactIds);
+
+    ui.names = {
+      companies: { ...ui.names.companies, ...names.companies },
+      contacts: { ...ui.names.contacts, ...names.contacts },
+    };
+  } catch {
+    // The names show when the page is loaded again.
+  }
+}
+
+function markWon(ui: DealUi, deal: Deal): void {
+  if (ui.busy) {
+    return;
+  }
+
+  ui.busy = true;
+  ui.error = "";
+
+  try {
+    winDeal(deal.id);
+  } catch (err) {
+    ui.error = message(err, "The deal was not marked won. Try again.");
+  }
+
+  ui.busy = false;
+}
+
+function reopen(ui: DealUi, deal: Deal): void {
+  if (ui.busy) {
+    return;
+  }
+
+  ui.busy = true;
+  ui.error = "";
+
+  try {
+    reopenDeal(deal.id);
+  } catch (err) {
+    ui.error = message(err, "The deal was not reopened. Try again.");
+  }
+
+  ui.busy = false;
+}
+
+/* The history, the latest change first. */
+function latestFirst(changes: LiveView<DealChange>): DealChange[] {
+  return changes.sort((a, b) => {
+    return new Date(b.changedAt).getTime() - new Date(a.changedAt).getTime() || (a.id < b.id ? 1 : -1);
+  });
+}
+
+/* How long the deal has been in its stage, from the last change that put
+   it there: "12 days". */
+function inStage(data: DealData, deal: Deal): string {
+  const entered = latestFirst(data.changes).find((change) => change.fromStageId !== change.toStageId);
+  const days = entered ? Math.max(daysBetween(localDay(new Date(entered.changedAt)), data.today), 0) : 0;
+
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+/* How long the deal has been open, or how long it took to close. */
+function age(data: DealData, deal: Deal): string {
+  const days = Math.max(daysBetween(localDay(new Date(deal.createdAt)), deal.closedOn ?? data.today), 0);
+
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+function lossReason(data: DealData, deal: Deal): string {
+  return data.lossReasons.find((reason) => reason.id === deal.lossReasonId)?.name ?? "";
+}
+
+function who(data: DealData, change: DealChange): string {
+  const name = personName(data.users, change.changedByUserId);
+  const when = formatInstant(change.changedAt);
+
+  return name === "" ? when : `${name} · ${when}`;
+}
+
+/**
+ * The content of a deal's page: its name and status, the steps of its
+ * pipeline with its stage marked, its facts, an edit form in a dialog, and
+ * its history. A step is pressed to move the deal there. The page is live:
+ * what another person does to the deal shows here at once. An app puts its
+ * own content for the deal, such as an activity timeline and a task list,
+ * in the slots named `activity` and `tasks`, which are drawn between the
+ * facts and the history. data is what the page's load function returns.
+ * links is where the app routes the board and its own company and contact
+ * pages.
+ */
+<Deal (
+  data: DealData,
+  links: DealLinks,
+  private ui: DealUi = {
+    editing: false,
+    losing: false,
+    chosenStageId: "",
+    chosenFromStageId: "",
+    busy: false,
+    error: "",
+    names: data.names,
+  },
+)>
+  <div class="crm-deals-deal">
+    <Empty
+      e:if={data.deals.length === 0}
+      title="This deal is not available"
+      description="It was deleted, or it now belongs to someone else."
+    />
+
+    <div e:for={deal of data.deals} e:key={(deal: Deal) => deal.id} class="stack is-lg">
+      <PageHeader label="Deal" title={deal.name} backHref={links.board} backText="Deals">
+        <Badge slot="badge" variant={dealStatusVariant(deal.status)}>{dealStatusName(deal.status)}</Badge>
+        <p slot="description" class="crm-deals-deal-summary">
+          <strong>{formatCents(deal.amountCents, data.currency)}</strong>
+          <span e:if={companyLabel(deal, ui.names) !== ""}> · {companyLabel(deal, ui.names)}</span>
+        </p>
+
+        <Button e:if={data.canManage} slot="actions" onclick={() => ui.editing = true}>Edit</Button>
+        <Button
+          e:if={data.canManage && deal.status === DealStatus.Open}
+          slot="actions"
+          disabled={ui.busy}
+          focusableWhenDisabled
+          onclick={() => ui.losing = true}
+        >
+          Mark lost
+        </Button>
+        <Button
+          e:if={data.canManage && deal.status === DealStatus.Open}
+          slot="actions"
+          variant="primary"
+          disabled={ui.busy}
+          focusableWhenDisabled
+          onclick={() => markWon(ui, deal)}
+        >
+          Mark won
+        </Button>
+        <Button
+          e:if={data.canManage && deal.status !== DealStatus.Open}
+          slot="actions"
+          disabled={ui.busy}
+          focusableWhenDisabled
+          onclick={() => reopen(ui, deal)}
+        >
+          Reopen
+        </Button>
+      </PageHeader>
+
+      <div class="crm-deals-deal-progress">
+        <ol class="crm-deals-deal-steps" aria-label="Stage">
+          <li e:for={stage of steps(data, deal)} e:key={(stage: Stage) => stage.id} class="crm-deals-deal-step-item">
+            <button
+              type="button"
+              class={["crm-deals-deal-step", `is-${stepState(data, ui, deal, stage)}`]}
+              aria-current={stepState(data, ui, deal, stage) === "current" ? "step" : undefined}
+              disabled={!data.canManage || deal.status !== DealStatus.Open}
+              title={`${stage.winProbability}% chance to win`}
+              onclick={() => chooseStage(ui, deal, stage)}
+            >
+              <span class="crm-deals-deal-step-name">{stage.name}</span>
+              <span class="crm-deals-deal-step-chance">{stage.winProbability}%</span>
+            </button>
+          </li>
+        </ol>
+
+        <p class="crm-deals-deal-error" role="alert">{ui.error}</p>
+      </div>
+
+      <div class="crm-deals-deal-columns">
+        <div class="crm-deals-deal-main stack is-lg">
+          <Card>
+            <CardContent>
+              <DetailList>
+                <DetailItem label="Amount" value={formatCents(deal.amountCents, data.currency)} numeric />
+                <DetailItem label="Expected close" unknownLabel="No close day">
+                  <span e:if={deal.expectedCloseOn !== null} class={isPastClose(deal, data.today) ? "crm-deals-deal-late" : ""}>
+                    {formatDate(deal.expectedCloseOn ?? data.today)}
+                  </span>
+                  <span e:else class="crm-deals-deal-none">Not set</span>
+                </DetailItem>
+                <DetailItem label="Owner" value={personName(data.users, deal.ownerUserId)} unknownLabel="No owner" />
+                <DetailItem
+                  label="Company"
+                  value={companyLabel(deal, ui.names)}
+                  href={deal.companyId !== null && links.company !== null ? links.company(deal.companyId) : ""}
+                  unknownLabel="No company"
+                />
+                <DetailItem
+                  label="Contact"
+                  value={contactLabel(deal, ui.names)}
+                  href={deal.contactId !== null && links.contact !== null ? links.contact(deal.contactId) : ""}
+                  unknownLabel="No contact"
+                />
+                <DetailItem label="Source" value={deal.source === null ? "" : dealSourceName(deal.source)} unknownLabel="Not known" />
+                <DetailItem label="Created" value={formatDate(localDay(new Date(deal.createdAt)))} />
+                <DetailItem e:if={deal.status === DealStatus.Open} label="In this stage" value={inStage(data, deal)} />
+                <DetailItem e:if={deal.status === DealStatus.Open} label="Open for" value={age(data, deal)} />
+                <DetailItem e:if={deal.closedOn !== null} label="Closed" value={formatDate(deal.closedOn ?? data.today)} />
+                <DetailItem e:if={deal.closedOn !== null} label="Days to close" value={age(data, deal)} />
+                <DetailItem e:if={deal.status === DealStatus.Lost} label="Loss reason" value={lossReason(data, deal)} />
+                <DetailItem e:if={deal.lossNote !== null} label="Loss note" value={deal.lossNote} wide />
+              </DetailList>
+            </CardContent>
+          </Card>
+
+          <div class="crm-deals-deal-region"><slot name="activity"/></div>
+          <div class="crm-deals-deal-region"><slot name="tasks"/></div>
+        </div>
+
+        <section class="crm-deals-deal-history" aria-labelledby="crm-deals-deal-history-title">
+          <h2 id="crm-deals-deal-history-title" class="crm-deals-deal-heading">History</h2>
+          <ol class="crm-deals-deal-changes">
+            <li e:for={change of latestFirst(data.changes)} e:key={(change: DealChange) => change.id} class="crm-deals-deal-change">
+              <span class="crm-deals-deal-change-what">{changeText(change, (id: string) => stageName(data, id))}</span>
+              <span class="crm-deals-deal-change-who">{who(data, change)}</span>
+            </li>
+          </ol>
+        </section>
+      </div>
+
+      <Dialog open={ui.editing} title="Edit deal" size="lg">
+        <DealForm
+          deal={deal}
+          pipelines={data.pipelines}
+          stages={data.stages}
+          users={data.users}
+          names={ui.names}
+          hasCompanies={data.hasCompanies}
+          hasContacts={data.hasContacts}
+          onSaved={(changed: Deal) => saved(ui, changed)}
+        >
+          <DialogClose><Button>Cancel</Button></DialogClose>
+        </DealForm>
+      </Dialog>
+
+      <LostDialog open={ui.losing} deal={deal} reasons={data.lossReasons.filter((reason) => reason.archivedAt === null)} onLost={() => {}} />
+    </div>
+  </div>
+</Deal>

@@ -1,0 +1,34 @@
+import type { NewData, NewLinks } from "./index";
+import { ButtonLink } from "@elements/ui/button";
+import { PageHeader } from "@elements/ui/page-header";
+import { Deal } from "../../models";
+import { DealForm } from "../../templates/deal-form";
+
+/* Opens the page of the deal that was just created. */
+function opened(links: NewLinks, deal: Deal): void {
+  location.assign(links.deal(deal.id));
+}
+
+/**
+ * The content of the page that adds a deal: the form, which opens the new
+ * deal's page when it is saved. data is what the page's load function
+ * returns. links is where the app routes a deal's page and the board.
+ */
+<New (data: NewData, links: NewLinks)>
+  <div class="stack is-md">
+    <PageHeader label="Sales" title={data.title} backHref={links.board} backText="Deals" />
+
+    <DealForm
+      pipelines={data.pipelines}
+      stages={data.stages}
+      users={data.users}
+      names={data.names}
+      hasCompanies={data.hasCompanies}
+      hasContacts={data.hasContacts}
+      start={data.start}
+      onSaved={(deal: Deal) => opened(links, deal)}
+    >
+      <ButtonLink href={links.board}>Cancel</ButtonLink>
+    </DealForm>
+  </div>
+</New>

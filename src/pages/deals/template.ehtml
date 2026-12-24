@@ -1,0 +1,326 @@
+import "./style.css";
+import type { DealsData, DealsLinks } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { TableFrame } from "@elements/ui/table-frame";
+import { Tabs, TabsList, TabsTriggerLink } from "@elements/ui/tabs";
+import { ToolbarForm } from "@elements/ui/toolbar";
+import { DealsQuery, exportDeals } from "../../listing";
+import {
+  DEAL_STATUSES,
+  Deal,
+  DealSort,
+  DealStatus,
+  closeMonths,
+  companyLabel,
+  daysBetween,
+  dealStatusName,
+  dealStatusVariant,
+  formatCents,
+  formatDate,
+  formatMonth,
+  isPastClose,
+  listQuery,
+  localDay,
+  personName,
+} from "../../models";
+
+interface Choice {
+  value: string;
+  label: string;
+  group?: string;
+}
+
+/* What the export button holds while the file is written. */
+interface Exporting {
+  busy: boolean;
+  error: string;
+}
+
+/* The id of the table's card. A filter, an order or a page is asked for
+   with this id as the address's fragment, so the browser keeps the table
+   in view. */
+const LIST_ID = "crm-deals-table";
+
+const NO_FILTER: DealsQuery = { status: "", stage: "", owner: "", close: "", q: "", sort: "created", dir: "desc" };
+
+/* The query string of the table with its filters, its order and a page.
+   The newest first, which is the order with none asked for, is left out. */
+function dealsHref(query: DealsQuery, page: number = 1): string {
+  const ordered = query.sort !== "created" || query.dir !== "desc";
+
+  const asked = listQuery(
+    {
+      q: query.q,
+      status: query.status,
+      stage: query.stage,
+      owner: query.owner,
+      close: query.close,
+      sort: ordered ? query.sort : "",
+      dir: ordered ? query.dir : "",
+    },
+    page,
+  );
+
+  return `${asked}#${LIST_ID}`;
+}
+
+/* The address that orders the table by a column: its usual way first, and
+   the other way when the table is already in that order. */
+function sortHref(query: DealsQuery, sort: DealSort): string {
+  const usual = sort === "amount" || sort === "created" ? "desc" : "asc";
+  const other = usual === "asc" ? "desc" : "asc";
+
+  return dealsHref({ ...query, sort, dir: query.sort === sort && query.dir === usual ? other : usual });
+}
+
+function ariaSort(query: DealsQuery, sort: DealSort): "ascending" | "descending" | "none" {
+  if (query.sort !== sort) {
+    return "none";
+  }
+
+  return query.dir === "asc" ? "ascending" : "descending";
+}
+
+function isFiltered(data: DealsData): boolean {
+  const query = data.query;
+
+  return query.status !== "" || query.stage !== "" || query.close !== "" || query.q !== ""
+    || (query.owner !== "" && !data.ownerLocked);
+}
+
+function statusChoices(): Choice[] {
+  return [{ value: "", label: "Any status" }].concat(
+    DEAL_STATUSES.map((status) => ({ value: status, label: dealStatusName(status) })),
+  );
+}
+
+/* The stages in use, under their pipeline's name when there are several. */
+function stageChoices(data: DealsData): Choice[] {
+  const several = data.pipelines.length > 1;
+  const choices: Choice[] = [{ value: "", label: "Any stage" }];
+
+  for (const pipeline of data.pipelines) {
+    for (const stage of data.stages) {
+      if (stage.pipelineId === pipeline.id && (stage.archivedAt === null || stage.id === data.query.stage)) {
+        choices.push({ value: stage.id, label: stage.name, group: several ? pipeline.name : undefined });
+      }
+    }
+  }
+
+  return choices;
+}
+
+function ownerChoices(data: DealsData): Choice[] {
+  const first = [{ value: "", label: "Every owner" }];
+
+  if (data.currentUserId !== null) {
+    first.push({ value: data.currentUserId, label: "Mine" });
+  }
+
+  const others = data.users.filter((user) => user.id !== data.currentUserId);
+
+  return first
+    .concat(others.map((user) => ({ value: user.id, label: user.name })))
+    .concat([{ value: "none", label: "No owner" }]);
+}
+
+function closeChoices(data: DealsData): Choice[] {
+  return [{ value: "", label: "Any month" }, { value: "overdue", label: "Past close day" }].concat(
+    closeMonths(data.today).map((month) => ({ value: month, label: formatMonth(month) })),
+  );
+}
+
+function stageName(data: DealsData, deal: Deal): string {
+  return data.stages.find((stage) => stage.id === deal.stageId)?.name ?? "";
+}
+
+/* How long a deal has been open, or how long it took to close: "12 days". */
+function age(data: DealsData, deal: Deal): string {
+  const days = Math.max(daysBetween(localDay(new Date(deal.createdAt)), deal.closedOn ?? data.today), 0);
+
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+function summary(data: DealsData): string {
+  return data.total === 1 ? "1 deal" : `${data.total.toLocaleString("en-US")} deals`;
+}
+
+/* A filter that changes asks for the page again with the filters in its
+   address. */
+function submitFilters(event: Event): void {
+  (event.target as HTMLSelectElement).form?.requestSubmit();
+}
+
+/* Downloads every deal the filters show, over every page, as a CSV file.
+   The server writes the file, because the page holds one page of the
+   table. The file starts with a byte order mark, which a spreadsheet reads
+   the accents of a name by. */
+function download(data: DealsData, exporting: Exporting): void {
+  if (exporting.busy) {
+    return;
+  }
+
+  exporting.busy = true;
+  exporting.error = "";
+
+  try {
+    const text = exportDeals(data.query);
+    const url = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `deals-${data.today}.csv`;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (err) {
+    exporting.error = err instanceof Error && err.message ? err.message : "The file was not written. Try again.";
+  }
+
+  exporting.busy = false;
+}
+
+/**
+ * The content of the deals table: the filters, then one page of the deals
+ * that pass them, in the order of the column a person chose, with an
+ * export of all of them. data is what the page's load function returns.
+ * links is where the app routes the pages the table links to.
+ */
+<Deals (
+  data: DealsData,
+  links: DealsLinks,
+  private exporting: Exporting = { busy: false, error: "" },
+)>
+  <div class="crm-deals-deals stack is-md">
+    <PageHeader label="Sales" title={data.title}>
+      <ButtonLink slot="actions" variant="primary" href={links.newDeal}>New deal</ButtonLink>
+      <Tabs value="table">
+        <TabsList label="View">
+          <TabsTriggerLink value="board" href={links.board}>Board</TabsTriggerLink>
+          <TabsTriggerLink value="table" href="?">Table</TabsTriggerLink>
+        </TabsList>
+      </Tabs>
+    </PageHeader>
+
+    <TableFrame
+      id={LIST_ID}
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => dealsHref(data.query, page)}
+      filtered={isFiltered(data)}
+      emptyTitle="No deals yet"
+      emptyDescription="A deal appears here when you add one."
+      filteredTitle="No deals match these filters"
+      filteredDescription="Change the search or a filter."
+    >
+      <ToolbarForm slot="toolbar" action={`#${LIST_ID}`} label="Filter deals" summary={summary(data)}>
+        <Input
+          slot="search"
+          type="search"
+          name="q"
+          value={data.query.q}
+          placeholder="Search deals and companies"
+          aria-label="Search deals and companies"
+        />
+        <input e:if={data.query.sort !== "created" || data.query.dir !== "desc"} type="hidden" name="sort" value={data.query.sort}>
+        <input e:if={data.query.sort !== "created" || data.query.dir !== "desc"} type="hidden" name="dir" value={data.query.dir}>
+
+        <NativeSelect name="status" value={data.query.status} options={statusChoices()} aria-label="Status" onchange={submitFilters} />
+        <NativeSelect name="stage" value={data.query.stage} options={stageChoices(data)} aria-label="Stage" onchange={submitFilters} />
+        <NativeSelect
+          e:if={!data.ownerLocked}
+          name="owner"
+          value={data.query.owner}
+          options={ownerChoices(data)}
+          aria-label="Owner"
+          onchange={submitFilters}
+        />
+        <NativeSelect name="close" value={data.query.close} options={closeChoices(data)} aria-label="Close month" onchange={submitFilters} />
+
+        <ButtonLink slot="actions" variant="ghost" href={dealsHref(NO_FILTER)} disabled={!isFiltered(data)}>
+          Clear filters
+        </ButtonLink>
+        <Button slot="actions" type="submit" variant="outline">Filter</Button>
+        <Button
+          e:if={data.canExport}
+          slot="actions"
+          variant="outline"
+          loading={exporting.busy}
+          onclick={() => download(data, exporting)}
+        >
+          <Icon name="download" />
+          Export
+        </Button>
+      </ToolbarForm>
+
+      <ButtonLink e:if={isFiltered(data)} slot="empty" href={dealsHref(NO_FILTER)}>Clear the filters</ButtonLink>
+      <ButtonLink e:else slot="empty" variant="primary" href={links.newDeal}>New deal</ButtonLink>
+
+      <Table label="Deals">
+        <table class="crm-deals-deals-table">
+          <thead>
+            <tr>
+              <TableHead aria-sort={ariaSort(data.query, "name")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "name")}>Deal</a>
+              </TableHead>
+              <TableHead>Company</TableHead>
+              <TableHead aria-sort={ariaSort(data.query, "stage")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "stage")}>Stage</a>
+              </TableHead>
+              <TableHead align="end" aria-sort={ariaSort(data.query, "amount")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "amount")}>Amount</a>
+              </TableHead>
+              <TableHead aria-sort={ariaSort(data.query, "close")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "close")}>Expected close</a>
+              </TableHead>
+              <TableHead>Owner</TableHead>
+              <TableHead align="end" aria-sort={ariaSort(data.query, "created")}>
+                <a class="crm-deals-deals-sort" href={sortHref(data.query, "created")}>Age</a>
+              </TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={deal of data.deals}>
+              <TableCell wrap class="crm-deals-deals-name">
+                <a class="link-action" href={links.deal(deal.id)}>{deal.name}</a>
+              </TableCell>
+              <TableCell class="crm-deals-deals-company">
+                <a
+                  e:if={deal.companyId !== null && links.company !== null}
+                  href={links.company(deal.companyId ?? "")}
+                  title={companyLabel(deal, data.names)}
+                >{companyLabel(deal, data.names)}</a>
+                <span e:else title={companyLabel(deal, data.names)}>{companyLabel(deal, data.names)}</span>
+              </TableCell>
+              <TableCell>
+                <span class="crm-deals-deals-stage">
+                  {stageName(data, deal)}
+                  <Badge e:if={deal.status !== DealStatus.Open} variant={dealStatusVariant(deal.status)}>
+                    {dealStatusName(deal.status)}
+                  </Badge>
+                </span>
+              </TableCell>
+              <TableCell align="end">{formatCents(deal.amountCents, data.currency)}</TableCell>
+              <TableCell class={isPastClose(deal, data.today) ? "crm-deals-deals-late" : ""}>
+                {deal.expectedCloseOn === null ? "" : formatDate(deal.expectedCloseOn)}
+              </TableCell>
+              <TableCell>{personName(data.users, deal.ownerUserId)}</TableCell>
+              <TableCell align="end">{age(data, deal)}</TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </TableFrame>
+
+    <p class="crm-deals-deals-error" role="alert">{exporting.error}</p>
+  </div>
+</Deals>

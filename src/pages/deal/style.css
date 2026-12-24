@@ -1,0 +1,172 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .crm-deals-deal {
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  .crm-deals-deal-summary {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+
+  /* The steps of the pipeline in one row of equal cells inside one hairline
+     box. In a narrow space the cells wrap to more rows. */
+  .crm-deals-deal-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+    gap: var(--surface-border-width);
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: var(--surface-border-width) solid var(--surface-border);
+    border-radius: var(--radius-surface);
+    background: var(--surface-border);
+    list-style: none;
+  }
+
+  .crm-deals-deal-step-item {
+    display: flex;
+    min-width: 0;
+  }
+
+  /* One step: the stage's name over its chance to win. A step is a button
+     that moves the deal there. */
+  .crm-deals-deal-step {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    min-width: 0;
+    height: auto;
+    min-height: var(--control-height);
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: 0;
+    background: var(--surface-bg);
+    color: var(--ink-soft);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .crm-deals-deal-step:hover:not(:disabled) {
+    background: var(--bg-soft);
+  }
+
+  .crm-deals-deal-step:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: calc(var(--focus-ring-width) * -1);
+  }
+
+  .crm-deals-deal-step:disabled {
+    cursor: default;
+  }
+
+  /* The stages the deal has passed are quiet, and the one it is in is
+     marked with a rule under it and its name in full ink. */
+  .crm-deals-deal-step.is-done {
+    background: var(--bg-soft);
+  }
+
+  .crm-deals-deal-step.is-current {
+    box-shadow: inset 0 -2px 0 var(--ink);
+    color: var(--ink);
+  }
+
+  .crm-deals-deal-step-name {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .crm-deals-deal-step.is-current .crm-deals-deal-step-name {
+    font-weight: var(--weight-semibold);
+  }
+
+  .crm-deals-deal-step-chance {
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* What a refused change says, under the steps. The line is held while it
+     is empty, so a message moves nothing. */
+  .crm-deals-deal-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: var(--space-2) 0 calc(var(--space-4) * -1);
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* The facts and the app's own content, with the history beside them. In
+     a narrow space the history is under them. */
+  .crm-deals-deal-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18rem;
+    gap: var(--space-8);
+    align-items: start;
+  }
+
+  .crm-deals-deal-main {
+    min-width: 0;
+  }
+
+  /* A region an app fills. With nothing in it, it takes no room. */
+  .crm-deals-deal-region:not(:has(*)) {
+    display: none;
+  }
+
+  .crm-deals-deal-late {
+    color: var(--danger-ink);
+  }
+
+  .crm-deals-deal-none {
+    color: var(--ink-dim);
+  }
+
+  .crm-deals-deal-heading {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  /* The history as a quiet list: what changed, then who and when. */
+  .crm-deals-deal-changes {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .crm-deals-deal-change {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline-start: var(--space-3);
+    border-inline-start: var(--surface-border-width) solid var(--surface-border);
+  }
+
+  .crm-deals-deal-change-what {
+    font-size: var(--text-sm);
+  }
+
+  .crm-deals-deal-change-who {
+    color: var(--ink-dim);
+    font-size: var(--text-caption);
+  }
+
+  @container (max-width: 52rem) {
+    .crm-deals-deal-columns {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

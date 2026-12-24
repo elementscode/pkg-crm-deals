@@ -1,0 +1,56 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  /* The lists are as wide as a line of text reads well, not as wide as the
+     window. */
+  .crm-deals-pipelines {
+    max-width: 52rem;
+    min-width: 0;
+  }
+
+  /* A section's name, and its buttons at the end of the line. In a narrow
+     space the buttons go under the name. */
+  .crm-deals-pipelines-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .crm-deals-pipelines-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--text-h4);
+  }
+
+  .crm-deals-pipelines-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  /* What a refused change says, between a section's name and its list. The
+     line is held while it is empty, so a message moves no row. */
+  .crm-deals-pipelines-error {
+    min-height: calc(var(--text-sm) * var(--leading-body));
+    margin: var(--space-1) 0;
+    color: var(--danger-ink);
+    font-size: var(--text-sm);
+  }
+
+  /* Wide enough for "Archive" and "Restore", so the buttons after it stay
+     where they are when the word changes. */
+  .crm-deals-pipelines-archive {
+    min-width: 4.75rem;
+  }
+
+  .crm-deals-pipelines-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+}

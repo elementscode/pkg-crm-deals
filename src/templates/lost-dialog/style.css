@@ -1,0 +1,9 @@
+@layer reset, tokens, base, components, templates, utilities, overrides;
+
+@layer templates {
+  .crm-deals-lost {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+}

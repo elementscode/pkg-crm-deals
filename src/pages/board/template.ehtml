@@ -1,0 +1,717 @@
+import "./style.css";
+import type { BoardData, BoardLinks } from "./index";
+import { flush } from "@elements/app";
+import { Avatar } from "@elements/ui/avatar";
+import { Badge } from "@elements/ui/badge";
+import { Button, ButtonLink } from "@elements/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuItemLink,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+} from "@elements/ui/dropdown-menu";
+import { Icon } from "@elements/ui/icon";
+import { Input } from "@elements/ui/input";
+import {
+  Kanban,
+  KanbanBoard,
+  KanbanColumn,
+  KanbanItem,
+  KanbanItemMove,
+  KanbanMoveEvent,
+  KanbanNav,
+  KanbanNavItem,
+  KanbanValue,
+} from "@elements/ui/kanban";
+import { NativeSelect } from "@elements/ui/native-select";
+import { PageHeader } from "@elements/ui/page-header";
+import { Tabs, TabsList, TabsTriggerLink } from "@elements/ui/tabs";
+import { Toolbar } from "@elements/ui/toolbar";
+import { dealNames, reopenDeal, winDeal } from "../../deals";
+import { LostDialog } from "../../templates/lost-dialog";
+import {
+  Deal,
+  DealStatus,
+  DirectoryNames,
+  IDLE_DAYS,
+  Stage,
+  closeMonths,
+  companyLabel,
+  dealStatusName,
+  dealStatusVariant,
+  formatCents,
+  formatMonth,
+  formatShortDay,
+  inCloseMonth,
+  isPastClose,
+  listQuery,
+  personName,
+  rankBetween,
+} from "../../models";
+
+interface Choice {
+  value: string;
+  label: string;
+}
+
+/* The deal the dialog asks a loss reason for. */
+interface Losing {
+  open: boolean;
+  deal: Deal | null;
+}
+
+/* What the board keeps for itself. */
+interface BoardUi {
+  pipeline: string;
+  owner: string;
+  close: string;
+  q: string;
+
+  /* The columns as they were when a card was picked up. While a card is
+     dragged the board draws these, so nothing another person does moves a
+     card or a column under the pointer. The changes show at the drop. */
+  frozen: KanbanValue | null;
+
+  /* The card a drop put somewhere, until the board has written it. */
+  dropped: { id: string; column: string; byPointer: boolean } | null;
+
+  /* Deals this page marked won or lost. They stay on the board, marked,
+     until the page is loaded again. */
+  closed: Deal[];
+
+  /* How many cards each column draws, by stage id. */
+  shown: Record<string, number>;
+  names: DirectoryNames;
+  error: string;
+  losing: Losing;
+}
+
+/* One column of the board: its stage, its cards in order, and the count and
+   total of its open deals. */
+interface Column {
+  stage: Stage;
+  cards: Deal[];
+  open: number;
+  amountCents: number;
+}
+
+/* How many cards a column draws before it offers more. */
+const COLUMN_CARDS = 50;
+
+/* The stage and place each card was last drawn at, by deal id. A card whose
+   place changes without this page having moved it was moved by someone
+   else, and gets a brief highlight. */
+const places = new Map<string, string>();
+
+/* Cards to highlight once a drag ends. */
+let waiting: string[] = [];
+
+let holding = false;
+
+let known = false;
+
+function placeOf(deal: Deal): string {
+  return `${deal.stageId}:${deal.boardRank}`;
+}
+
+/* Marks a card for a moment, so a person sees that it just moved. */
+function highlight(id: string): void {
+  requestAnimationFrame(() => {
+    const card = document.querySelector<HTMLElement>(`[data-crm-deals-card="${id}"]`);
+
+    if (!card) {
+      return;
+    }
+
+    // The tint is set at once and fades when the mark is taken off. With
+    // reduced motion nothing fades, so the tint stays a little longer.
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    card.setAttribute("data-arrived", "");
+    setTimeout(() => card.removeAttribute("data-arrived"), still ? 1600 : 400);
+  });
+}
+
+/* Remembers where every deal is when the page starts, so only a later
+   change counts as a move. */
+function start(data: BoardData): void {
+  for (const deal of data.deals) {
+    places.set(deal.id, placeOf(deal));
+  }
+
+  known = true;
+}
+
+/* The place of a card, as an attribute of the card. The browser reads it
+   again each time the deal's stage or place changes, which is how a move by
+   another person is noticed: the card is highlighted, and a company the
+   page has no name for yet is asked for. */
+function place(data: BoardData, ui: BoardUi, deal: Deal): string {
+  const now = placeOf(deal);
+
+  if (typeof document === "undefined" || !known) {
+    return now;
+  }
+
+  const before = places.get(deal.id);
+
+  places.set(deal.id, now);
+
+  if (before !== now) {
+    if (holding) {
+      waiting.push(deal.id);
+    } else {
+      highlight(deal.id);
+    }
+
+    nameCompany(data, ui, deal);
+  }
+
+  return now;
+}
+
+/* Reads the name of a deal's company when the page does not have it. */
+async function nameCompany(data: BoardData, ui: BoardUi, deal: Deal): Promise<void> {
+  if (!data.hasDirectory || deal.companyId === null || ui.names.companies[deal.companyId] !== undefined) {
+    return;
+  }
+
+  try {
+    const names = await dealNames([deal.companyId], []);
+
+    ui.names = { companies: { ...ui.names.companies, ...names.companies }, contacts: ui.names.contacts };
+  } catch {
+    // The card shows no company until the page is loaded again.
+  }
+}
+
+function pipelineOf(data: BoardData, ui: BoardUi): string {
+  return ui.pipeline || data.pipelines[0]?.id || "";
+}
+
+function stagesOf(data: BoardData, ui: BoardUi): Stage[] {
+  const pipelineId = pipelineOf(data, ui);
+
+  return data.stages.filter((stage) => stage.pipelineId === pipelineId);
+}
+
+/* Whether a deal passes the owner, close month and search filters. */
+function passes(data: BoardData, ui: BoardUi, deal: Deal): boolean {
+  if (ui.owner === "none" && deal.ownerUserId !== null) {
+    return false;
+  }
+
+  if (ui.owner !== "" && ui.owner !== "none" && deal.ownerUserId !== ui.owner) {
+    return false;
+  }
+
+  if (!inCloseMonth(deal, ui.close, data.today)) {
+    return false;
+  }
+
+  const search = ui.q.trim().toLowerCase();
+
+  if (search === "") {
+    return true;
+  }
+
+  return deal.name.toLowerCase().includes(search) || companyLabel(deal, ui.names).toLowerCase().includes(search);
+}
+
+function byRank(a: Deal, b: Deal): number {
+  return a.boardRank - b.boardRank || (a.id < b.id ? -1 : 1);
+}
+
+/* The cards of each stage of the pipeline, in order, by stage id: the open
+   deals that pass the filters, and the deals this page just closed. */
+function boardValue(data: BoardData, ui: BoardUi): KanbanValue {
+  if (ui.frozen !== null) {
+    return ui.frozen;
+  }
+
+  const value: KanbanValue = {};
+
+  for (const stage of stagesOf(data, ui)) {
+    value[stage.id] = [];
+  }
+
+  for (const deal of data.deals) {
+    if (value[deal.stageId] && passes(data, ui, deal) && !ui.closed.some((closed) => closed.id === deal.id)) {
+      value[deal.stageId].push(deal);
+    }
+  }
+
+  for (const deal of ui.closed) {
+    value[deal.stageId]?.push(deal);
+  }
+
+  for (const cards of Object.values(value)) {
+    cards.sort(byRank);
+  }
+
+  return value;
+}
+
+function columns(data: BoardData, ui: BoardUi): Column[] {
+  const value = boardValue(data, ui);
+
+  return stagesOf(data, ui).map((stage) => {
+    const cards: Deal[] = value[stage.id] ?? [];
+    const open = cards.filter((deal) => deal.status === DealStatus.Open);
+
+    return {
+      stage,
+      cards: cards.slice(0, ui.shown[stage.id] ?? COLUMN_CARDS),
+      open: open.length,
+      amountCents: open.reduce((sum, deal) => sum + deal.amountCents, 0),
+    };
+  });
+}
+
+function hiddenCards(column: Column): number {
+  return column.open - column.cards.filter((deal) => deal.status === DealStatus.Open).length;
+}
+
+function showMore(ui: BoardUi, column: Column): void {
+  ui.shown = { ...ui.shown, [column.stage.id]: column.cards.length + COLUMN_CARDS };
+}
+
+/* What the row of filters says at its end: "42 open deals · $1,204,500". */
+function summary(data: BoardData, ui: BoardUi): string {
+  const all = columns(data, ui);
+  const open = all.reduce((sum, column) => sum + column.open, 0);
+  const amountCents = all.reduce((sum, column) => sum + column.amountCents, 0);
+
+  return `${open} open ${open === 1 ? "deal" : "deals"} · ${formatCents(amountCents, data.currency)}`;
+}
+
+function pipelineChoices(data: BoardData): Choice[] {
+  return data.pipelines.map((pipeline) => ({ value: pipeline.id, label: pipeline.name }));
+}
+
+function ownerChoices(data: BoardData): Choice[] {
+  const first = [{ value: "", label: "Every owner" }];
+
+  if (data.currentUserId !== null) {
+    first.push({ value: data.currentUserId, label: "Mine" });
+  }
+
+  const others = data.users.filter((user) => user.id !== data.currentUserId);
+
+  return first
+    .concat(others.map((user) => ({ value: user.id, label: user.name })))
+    .concat([{ value: "none", label: "No owner" }]);
+}
+
+function closeChoices(data: BoardData): Choice[] {
+  return [{ value: "", label: "Any month" }, { value: "overdue", label: "Past close day" }].concat(
+    closeMonths(data.today).map((month) => ({ value: month, label: formatMonth(month) })),
+  );
+}
+
+/* Writes the filters into the page's address, so a reload and a copied
+   link show the same board. */
+function keepFilters(data: BoardData, ui: BoardUi): void {
+  const pipeline = ui.pipeline === data.pipelines[0]?.id ? "" : ui.pipeline;
+
+  history.replaceState(history.state, "", listQuery({ pipeline, owner: ui.owner, close: ui.close, q: ui.q.trim() }));
+}
+
+function isFiltered(ui: BoardUi): boolean {
+  return ui.owner !== "" || ui.close !== "" || ui.q.trim() !== "";
+}
+
+function clearFilters(data: BoardData, ui: BoardUi): void {
+  ui.owner = "";
+  ui.close = "";
+  ui.q = "";
+  keepFilters(data, ui);
+}
+
+function canManage(data: BoardData, deal: Deal): boolean {
+  return data.manages[deal.ownerUserId ?? ""] === true;
+}
+
+function isClosed(deal: Deal): boolean {
+  return deal.status !== DealStatus.Open;
+}
+
+/* What a card says quietly under its facts: that the deal is past its
+   close day, and that nothing has happened on it for two weeks or more. */
+function marker(data: BoardData, deal: Deal): string {
+  if (isClosed(deal)) {
+    return "";
+  }
+
+  const said: string[] = [];
+
+  if (isPastClose(deal, data.today)) {
+    said.push("Past close day");
+  }
+
+  const idle = data.idleDays === null ? undefined : data.idleDays[deal.id];
+
+  if (idle !== undefined && idle >= IDLE_DAYS) {
+    said.push(`No activity in ${idle} days`);
+  }
+
+  return said.join(" · ");
+}
+
+function closeText(data: BoardData, deal: Deal): string {
+  return deal.expectedCloseOn === null ? "No close day" : formatShortDay(deal.expectedCloseOn, data.today);
+}
+
+function message(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+/* Holds the board as it is while a card is dragged. */
+function onDragStart(data: BoardData, ui: BoardUi): void {
+  ui.frozen = boardValue(data, ui);
+  ui.error = "";
+  holding = true;
+}
+
+/* Lets the board follow the deals again, and highlights the cards other
+   people moved during the drag. */
+function release(ui: BoardUi): void {
+  ui.frozen = null;
+  holding = false;
+
+  for (const id of waiting) {
+    highlight(id);
+  }
+
+  waiting = [];
+}
+
+function onMove(data: BoardData, ui: BoardUi, e: KanbanMoveEvent): void {
+  if (e.kind !== "item" || e.to.column === null) {
+    e.preventDefault();
+
+    return;
+  }
+
+  ui.dropped = { id: e.id, column: e.to.column, byPointer: e.source === "pointer" };
+}
+
+/* Puts the focus back on a card that the keyboard or a button moved, so
+   the next key acts on the same card. The window stays where it is. */
+function focusCard(id: string): void {
+  flush();
+
+  const card = document.querySelector<HTMLElement>(`[data-crm-deals-card="${id}"]`);
+  const grab = card?.querySelector<HTMLElement>("[data-kanban-activator]") ?? card;
+
+  grab?.focus({ preventScroll: true });
+}
+
+/* Saves a card where it was dropped. The card is already there: the board
+   moved it, and the deal takes its new stage and place at once. The server
+   then writes the move, and every other open board shows it. A move the
+   server refuses puts the card back and says why. */
+function onDropped(data: BoardData, ui: BoardUi, next: KanbanValue): void {
+  const dropped = ui.dropped;
+
+  ui.dropped = null;
+
+  if (dropped === null) {
+    release(ui);
+
+    return;
+  }
+
+  const cards: Deal[] = next[dropped.column] ?? [];
+  const at = cards.findIndex((card) => card.id === dropped.id);
+  const deal = data.deals.get(dropped.id);
+
+  if (at < 0 || !deal) {
+    release(ui);
+    ui.error = "That deal is no longer open, so it was not moved.";
+
+    return;
+  }
+
+  const rank = rankBetween(cards[at - 1]?.boardRank ?? null, cards[at + 1]?.boardRank ?? null);
+
+  moveTo(data, ui, deal, dropped.column, rank, !dropped.byPointer);
+}
+
+/* Puts a deal in a stage at a place, here at once and then on the server. */
+function moveTo(
+  data: BoardData,
+  ui: BoardUi,
+  deal: Deal,
+  stageId: string,
+  boardRank: number,
+  keepFocus: boolean = false,
+): void {
+  const moved = { ...deal, stageId, boardRank };
+
+  places.set(deal.id, placeOf(moved));
+  ui.error = "";
+
+  try {
+    data.deals.update(moved, () => {
+      release(ui);
+
+      if (keepFocus) {
+        focusCard(deal.id);
+      }
+    });
+  } catch (err) {
+    release(ui);
+    ui.error = message(err, "The deal was not moved. Try again.");
+  }
+}
+
+/* Moves a deal to the top of a stage's column, from the card's menu. */
+function moveToStage(data: BoardData, ui: BoardUi, deal: Deal, stage: Stage): void {
+  const cards: Deal[] = boardValue(data, ui)[stage.id] ?? [];
+
+  moveTo(data, ui, deal, stage.id, rankBetween(null, cards[0]?.boardRank ?? null));
+}
+
+/* Keeps a deal this page closed on the board, marked won or lost. */
+function keepClosed(ui: BoardUi, deal: Deal): void {
+  ui.closed = ui.closed.filter((closed) => closed.id !== deal.id).concat([deal]);
+}
+
+function markWon(ui: BoardUi, deal: Deal): void {
+  ui.error = "";
+
+  try {
+    keepClosed(ui, winDeal(deal.id));
+  } catch (err) {
+    ui.error = message(err, "The deal was not marked won. Try again.");
+  }
+}
+
+function askLost(ui: BoardUi, deal: Deal): void {
+  ui.error = "";
+  ui.losing = { open: true, deal };
+}
+
+/* Opens a deal this page closed again. It is a card of the board once more. */
+function reopen(ui: BoardUi, deal: Deal): void {
+  ui.error = "";
+
+  try {
+    reopenDeal(deal.id);
+    ui.closed = ui.closed.filter((closed) => closed.id !== deal.id);
+  } catch (err) {
+    ui.error = message(err, "The deal was not reopened. Try again.");
+  }
+}
+
+/**
+ * The content of the board: the filters, then one column for each stage of
+ * the pipeline with its count and total, and a card for each open deal. A
+ * card is dragged to another stage or another place, moved with the
+ * keyboard, or moved from its menu, which also marks the deal won or lost.
+ * The board is live: what another person does to a deal shows here at once.
+ * data is what the page's load function returns. links is where the app
+ * routes the pages the board links to.
+ */
+<Board (
+  data: BoardData,
+  links: BoardLinks,
+  private ui: BoardUi = {
+    pipeline: data.filter.pipeline || data.pipelines[0]?.id || "",
+    owner: data.filter.owner,
+    close: data.filter.close,
+    q: data.filter.q,
+    frozen: null,
+    dropped: null,
+    closed: [],
+    shown: {},
+    names: data.names,
+    error: "",
+    losing: { open: false, deal: null },
+  },
+)>
+  <div class="crm-deals-board-page stack is-md" oninsert={() => start(data)}>
+    <PageHeader label="Sales" title={data.title}>
+      <ButtonLink slot="actions" variant="primary" href={links.newDeal}>New deal</ButtonLink>
+      <Tabs value="board">
+        <TabsList label="View">
+          <TabsTriggerLink value="board" href="?">Board</TabsTriggerLink>
+          <TabsTriggerLink value="table" href={links.deals}>Table</TabsTriggerLink>
+        </TabsList>
+      </Tabs>
+    </PageHeader>
+
+    <Toolbar label="Filter deals" summary={summary(data, ui)}>
+      <Input
+        slot="search"
+        type="search"
+        name="q"
+        value={ui.q}
+        placeholder="Search deals and companies"
+        aria-label="Search deals and companies"
+        oninput={() => keepFilters(data, ui)}
+      />
+
+      <NativeSelect
+        e:if={data.pipelines.length > 1}
+        name="pipeline"
+        value={ui.pipeline}
+        options={pipelineChoices(data)}
+        aria-label="Pipeline"
+        onchange={() => keepFilters(data, ui)}
+      />
+
+      <NativeSelect
+        e:if={!data.ownerLocked}
+        name="owner"
+        value={ui.owner}
+        options={ownerChoices(data)}
+        aria-label="Owner"
+        onchange={() => keepFilters(data, ui)}
+      />
+
+      <NativeSelect
+        name="close"
+        value={ui.close}
+        options={closeChoices(data)}
+        aria-label="Close month"
+        onchange={() => keepFilters(data, ui)}
+      />
+
+      <Button slot="actions" variant="ghost" disabled={!isFiltered(ui)} onclick={() => clearFilters(data, ui)}>
+        Clear filters
+      </Button>
+    </Toolbar>
+
+    <p class="crm-deals-board-error" role="alert">{ui.error}</p>
+
+    <Kanban
+      class="crm-deals-board"
+      value={boardValue(data, ui)}
+      label="Deals by stage"
+      onDragStart={() => onDragStart(data, ui)}
+      onMove={(e: KanbanMoveEvent) => onMove(data, ui, e)}
+      onValueChange={(next: KanbanValue) => onDropped(data, ui, next)}
+      onDragEnd={() => release(ui)}
+      onDragCancel={() => release(ui)}
+    >
+      <KanbanNav label="Stages">
+        <KanbanNavItem e:for={column of columns(data, ui)} e:key={(column: Column) => column.stage.id} value={column.stage.id}>
+          {column.stage.name} <span class="crm-deals-board-nav-count">{column.open}</span>
+        </KanbanNavItem>
+      </KanbanNav>
+
+      <KanbanBoard fill>
+        <KanbanColumn
+          e:for={column of columns(data, ui)}
+          e:key={(column: Column) => column.stage.id}
+          value={column.stage.id}
+          title={column.stage.name}
+          count={column.open}
+        >
+          <span slot="actions" class="crm-deals-board-total">{formatCents(column.amountCents, data.currency)}</span>
+
+          <KanbanItem
+            e:for={deal of column.cards}
+            e:key={(deal: Deal) => deal.id}
+            value={deal.id}
+            label={deal.name}
+            asHandle
+            disabled={isClosed(deal) || !canManage(data, deal)}
+            class="crm-deals-card"
+            data-crm-deals-card={deal.id}
+            data-crm-deals-place={place(data, ui, deal)}
+          >
+            <div class="crm-deals-card-top">
+              <a class="crm-deals-card-name" href={links.deal(deal.id)}>{deal.name}</a>
+
+              <DropdownMenu>
+                <Button
+                  slot="trigger"
+                  variant="ghost"
+                  size="sm"
+                  icon
+                  label={`Actions for ${deal.name}`}
+                  class="crm-deals-card-menu"
+                >
+                  <Icon name="more-horizontal" />
+                </Button>
+                <DropdownMenuItemLink href={links.deal(deal.id)}>Open deal</DropdownMenuItemLink>
+
+                <DropdownMenuSub e:if={!isClosed(deal) && canManage(data, deal)} label="Move to…">
+                  <DropdownMenuItem
+                    e:for={stage of stagesOf(data, ui)}
+                    disabled={stage.id === deal.stageId}
+                    onSelect={() => moveToStage(data, ui, deal, stage)}
+                  >
+                    {stage.name}
+                  </DropdownMenuItem>
+                </DropdownMenuSub>
+
+                <DropdownMenuSeparator e:if={canManage(data, deal)} />
+                <DropdownMenuItem e:if={!isClosed(deal) && canManage(data, deal)} onSelect={() => markWon(ui, deal)}>
+                  Mark won
+                </DropdownMenuItem>
+                <DropdownMenuItem e:if={!isClosed(deal) && canManage(data, deal)} onSelect={() => askLost(ui, deal)}>
+                  Mark lost…
+                </DropdownMenuItem>
+                <DropdownMenuItem e:if={isClosed(deal) && canManage(data, deal)} onSelect={() => reopen(ui, deal)}>
+                  Reopen
+                </DropdownMenuItem>
+              </DropdownMenu>
+            </div>
+
+            <p class="crm-deals-card-company">
+              <a
+                e:if={deal.companyId !== null && links.company !== null}
+                href={links.company(deal.companyId ?? "")}
+              >{companyLabel(deal, ui.names)}</a>
+              <span e:else>{companyLabel(deal, ui.names)}</span>
+            </p>
+
+            <div class="crm-deals-card-facts">
+              <span class="crm-deals-card-amount">{formatCents(deal.amountCents, data.currency)}</span>
+              <Badge e:if={isClosed(deal)} variant={dealStatusVariant(deal.status)}>{dealStatusName(deal.status)}</Badge>
+              <span e:else class={["crm-deals-card-close", isPastClose(deal, data.today) && "is-late"]}>
+                {closeText(data, deal)}
+              </span>
+              <Avatar
+                e:if={deal.ownerUserId !== null}
+                size="sm"
+                class="crm-deals-card-owner"
+                alt={personName(data.users, deal.ownerUserId)}
+              />
+            </div>
+
+            <p e:if={marker(data, deal) !== ""} class="crm-deals-card-marker">{marker(data, deal)}</p>
+            <KanbanItemMove />
+          </KanbanItem>
+
+          <p e:if={column.cards.length === 0} class="crm-deals-board-empty">
+            {isFiltered(ui) ? "No deals match the filters." : "No deals in this stage."}
+          </p>
+
+          <Button
+            e:if={hiddenCards(column) > 0}
+            slot="footer"
+            variant="ghost"
+            size="sm"
+            class="crm-deals-board-more"
+            onclick={() => showMore(ui, column)}
+          >
+            Show more ({hiddenCards(column)} hidden)
+          </Button>
+        </KanbanColumn>
+      </KanbanBoard>
+    </Kanban>
+
+    <LostDialog
+      open={ui.losing.open}
+      deal={ui.losing.deal}
+      reasons={data.lossReasons}
+      onLost={(lost: Deal) => keepClosed(ui, lost)}
+    />
+  </div>
+</Board>

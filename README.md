@@ -1,3 +1,5 @@
+![The pipeline board: a column for each stage with its deal count and total, and a card for each deal showing its company, amount, close date and owner.](.github/crm-deals.png)
+
 # @elements/crm-deals
 
 The selling side of a CRM. A deal is a possible sale: it has a name, an
@@ -10,7 +12,13 @@ The board and a deal's page are live. When one person drags a card to
 another stage, every other browser that has the board open draws the card in
 its new column, with the new counts and totals, at once.
 
-Its page: https://elements.dev/packages/@elements/crm-deals
+Install [Elements](https://elements.dev), then add this package to your app:
+
+```bash Terminal
+elements install @elements/crm-deals
+```
+
+Or tell your agent to add `@elements/crm-deals` to your app.
 
 Deals refer to companies and people by id, and `@elements/work-clients`
 keeps them. A person can also type a company's or a contact's name on a
